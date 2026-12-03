@@ -9,10 +9,11 @@
  * store.
  */
 
+use core::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gymos_domain::{Exercise, ExerciseId, Session, SessionId};
+use gymos_domain::{Exercise, ExerciseId, Session, SessionId, Timestamp};
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, Store, WriteTx,
 };
@@ -55,6 +56,29 @@ impl FakeState {
             .filter(|s| s.exercises().iter().any(|e| e.exercise() == exercise))
             .map(SessionHeader::of)
             .collect()
+    }
+
+    fn exercise_list(&self) -> Vec<Exercise> {
+        self.exercises.values().cloned().collect()
+    }
+
+    /** Newest first by start time (UTC), then by ID, as the port defines. */
+    fn sessions_page(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Vec<SessionHeader> {
+        let key = |at: Timestamp, id: SessionId| (at.unix_millis(), id);
+        let before = before.map(|(at, id)| key(at, id));
+        let mut headers: Vec<SessionHeader> = self
+            .sessions
+            .values()
+            .map(SessionHeader::of)
+            .filter(|h| before.is_none_or(|before| key(h.started_at, h.id) < before))
+            .collect();
+        headers.sort_by_key(|h| Reverse(key(h.started_at, h.id)));
+        headers.truncate(usize::from(limit));
+        headers
     }
 }
 
@@ -138,6 +162,18 @@ impl ReadTx for FakeRead<'_> {
     fn sessions_containing(&self, exercise: ExerciseId) -> Result<Vec<SessionHeader>, RepoError> {
         Ok(self.state.sessions_containing(exercise))
     }
+
+    fn exercises(&self) -> Result<Vec<Exercise>, RepoError> {
+        Ok(self.state.exercise_list())
+    }
+
+    fn sessions_page(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionHeader>, RepoError> {
+        Ok(self.state.sessions_page(before, limit))
+    }
 }
 
 impl ReadTx for FakeWrite {
@@ -151,6 +187,18 @@ impl ReadTx for FakeWrite {
 
     fn sessions_containing(&self, exercise: ExerciseId) -> Result<Vec<SessionHeader>, RepoError> {
         Ok(self.state.sessions_containing(exercise))
+    }
+
+    fn exercises(&self) -> Result<Vec<Exercise>, RepoError> {
+        Ok(self.state.exercise_list())
+    }
+
+    fn sessions_page(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionHeader>, RepoError> {
+        Ok(self.state.sessions_page(before, limit))
     }
 }
 

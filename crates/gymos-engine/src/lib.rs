@@ -20,9 +20,12 @@
  *
  * ```text
  * GymOs<P: Ports>
- *   execute(Command)            -> CommandOutcome   one store.write each
- *   last_time(session, entry)   -> Option<Baseline> one store.read
- *   session_verdicts(session)   -> SessionVerdicts  one store.read
+ *   execute(Command)                -> CommandOutcome      one store.write each
+ *   last_time(session, entry)       -> Option<Baseline>    one store.read
+ *   session_verdicts(session)       -> SessionVerdicts     one store.read
+ *   exercises()                     -> Vec<Exercise>       one store.read
+ *   session(session)                -> Session             one store.read
+ *   sessions_before(cursor, limit)  -> Vec<SessionHeader>  one store.read
  * ```
  */
 

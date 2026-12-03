@@ -1,0 +1,205 @@
+/*!
+ * The one error type that crosses IPC (DD-07, T-7).
+ *
+ * Every engine, domain, store and startup error is mapped here, once, to a
+ * stable [`ErrorCode`]. The UI switches on the code and never parses the
+ * message. The message is a generic English sentence chosen by the code,
+ * never an internal detail: the full error goes to the local log instead
+ * (T-10).
+ *
+ * Each mapping is an exhaustive `match` with no `_` arm, so a new variant
+ * in the engine, the domain or the store fails to compile here until it is
+ * given a code.
+ */
+
+use gymos_domain::SessionError;
+use gymos_domain::progression::VerdictError;
+use gymos_engine::{DomainError, EngineError, Missing, RepoError};
+use gymos_store::OpenError;
+use serde::Serialize;
+use specta::Type;
+
+/** What went wrong, as a stable code the UI switches on. */
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Type)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ErrorCode {
+    /** A value the domain rejected; `field` names it. */
+    InvalidInput,
+    /** The command named an exercise that doesn't exist. */
+    ExerciseNotFound,
+    /** The command named a session that doesn't exist. */
+    SessionNotFound,
+    /** The session exists but has no such entry. */
+    EntryNotFound,
+    /** A session's end would be before its start. */
+    EndsBeforeStart,
+    /** A set's measurements don't fit the exercise's tracking mode. */
+    ModeMismatch,
+    /** An entry with this ID is already in the session. */
+    DuplicateEntry,
+    /** Stored data doesn't fit together, so a verdict can't be computed. */
+    DataInconsistent,
+    /** Stored data can't be read back; the UI can offer a backup. */
+    DataCorrupt,
+    /** The database failed to read or write. */
+    StorageFailed,
+    /** The database was written by a newer GymOs. */
+    SchemaTooNew,
+    /** The database couldn't be opened for any other reason. */
+    StoreUnavailable,
+    /** A bug: a command panicked or returned something unexpected. */
+    Internal,
+}
+
+impl ErrorCode {
+    /** Every code, in declaration order. */
+    pub const ALL: [Self; 13] = [
+        Self::InvalidInput,
+        Self::ExerciseNotFound,
+        Self::SessionNotFound,
+        Self::EntryNotFound,
+        Self::EndsBeforeStart,
+        Self::ModeMismatch,
+        Self::DuplicateEntry,
+        Self::DataInconsistent,
+        Self::DataCorrupt,
+        Self::StorageFailed,
+        Self::SchemaTooNew,
+        Self::StoreUnavailable,
+        Self::Internal,
+    ];
+
+    /**
+     * The generic sentence sent with this code. The UI keeps its own
+     * wording per code; this one is for logs and any client without it.
+     */
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::InvalidInput => "A value was not accepted.",
+            Self::ExerciseNotFound => "That exercise doesn't exist.",
+            Self::SessionNotFound => "That session doesn't exist.",
+            Self::EntryNotFound => "That exercise isn't part of this session.",
+            Self::EndsBeforeStart => "A session can't end before it starts.",
+            Self::ModeMismatch => "That set doesn't match how the exercise is tracked.",
+            Self::DuplicateEntry => "That entry is already in this session.",
+            Self::DataInconsistent => "Stored data doesn't fit together.",
+            Self::DataCorrupt => "Some stored data is damaged and can't be read.",
+            Self::StorageFailed => "Reading or saving data failed.",
+            Self::SchemaTooNew => "The database was created by a newer version of GymOs.",
+            Self::StoreUnavailable => "The database couldn't be opened.",
+            Self::Internal => "Something went wrong inside GymOs.",
+        }
+    }
+}
+
+/** An error as the UI receives it. */
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct IpcError {
+    /** What went wrong. */
+    pub code: ErrorCode,
+    /** A generic sentence for [`IpcError::code`]; never an internal detail. */
+    pub message: String,
+    /**
+     * For `INVALID_INPUT`, the path of the rejected value in camelCase,
+     * such as `set.metrics.reps`. `None` for every other code.
+     */
+    pub field: Option<String>,
+}
+
+impl IpcError {
+    /** An error with the code's generic message and no field. */
+    pub fn new(code: ErrorCode) -> Self {
+        Self {
+            code,
+            message: code.message().to_owned(),
+            field: None,
+        }
+    }
+
+    /** `INVALID_INPUT` for the value at `field`. */
+    pub fn invalid_input(field: impl Into<String>) -> Self {
+        Self {
+            field: Some(field.into()),
+            ..Self::new(ErrorCode::InvalidInput)
+        }
+    }
+}
+
+impl From<ErrorCode> for IpcError {
+    fn from(code: ErrorCode) -> Self {
+        Self::new(code)
+    }
+}
+
+/** The code for an engine error (T-7). */
+pub const fn engine_code(error: &EngineError) -> ErrorCode {
+    match error {
+        EngineError::Domain(DomainError::Session(session)) => match session {
+            SessionError::EndsBeforeStart => ErrorCode::EndsBeforeStart,
+            SessionError::ModeMismatch { .. } => ErrorCode::ModeMismatch,
+            SessionError::DuplicateEntry(_) => ErrorCode::DuplicateEntry,
+        },
+        /* The engine never pairs different exercises, and a mode can't
+         * change once sets exist (D-4), so these mean stored data is
+         * inconsistent. An unsupported mode never reaches here: its entry
+         * is reported as `Unsupported`, not as an error. */
+        EngineError::Domain(DomainError::Verdict(
+            VerdictError::UnsupportedMode(_)
+            | VerdictError::ExerciseMismatch { .. }
+            | VerdictError::ModeMismatch { .. },
+        )) => ErrorCode::DataInconsistent,
+        EngineError::Repo(RepoError::Corrupt(_)) => ErrorCode::DataCorrupt,
+        EngineError::Repo(RepoError::Backend(_)) => ErrorCode::StorageFailed,
+        EngineError::NotFound(Missing::Exercise(_)) => ErrorCode::ExerciseNotFound,
+        EngineError::NotFound(Missing::Session(_)) => ErrorCode::SessionNotFound,
+        EngineError::NotFound(Missing::Entry { .. }) => ErrorCode::EntryNotFound,
+    }
+}
+
+/** The code for a failure to open the database at startup (T-8). */
+pub const fn open_code(error: &OpenError) -> ErrorCode {
+    match error {
+        OpenError::NewerSchema { .. } => ErrorCode::SchemaTooNew,
+        OpenError::UnknownSchema(_)
+        | OpenError::InvalidBackupLabel
+        | OpenError::NonUtf8Path(_)
+        | OpenError::BackupExists(_)
+        | OpenError::Backup(_)
+        | OpenError::Migration(_)
+        | OpenError::ForeignKeysOff
+        | OpenError::WalOff(_)
+        | OpenError::Database(_) => ErrorCode::StoreUnavailable,
+    }
+}
+
+impl From<&EngineError> for IpcError {
+    fn from(error: &EngineError) -> Self {
+        Self::new(engine_code(error))
+    }
+}
+
+impl From<&OpenError> for IpcError {
+    fn from(error: &OpenError) -> Self {
+        Self::new(open_code(error))
+    }
+}
+
+/**
+ * Logs an engine error in full, then maps it for the UI. What the user did
+ * wrong (a missing entity, a rule) is logged at `info`; a failing or
+ * corrupt store at `error`. Domain errors carry IDs and modes but no set
+ * values, and store errors name rows and fields, never values (S-5).
+ */
+pub(crate) fn report(command: &str, error: &EngineError) -> IpcError {
+    let mapped = IpcError::from(error);
+    match error {
+        EngineError::Repo(_) | EngineError::Domain(DomainError::Verdict(_)) => {
+            log::error!("{command}: {:?}: {error}", mapped.code);
+        }
+        EngineError::Domain(DomainError::Session(_)) | EngineError::NotFound(_) => {
+            log::info!("{command}: {:?}: {error}", mapped.code);
+        }
+    }
+    mapped
+}

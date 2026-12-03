@@ -4,9 +4,12 @@
 # - Third-party actions are pinned to a full commit SHA (tag in a comment);
 #   Dependabot bumps them. A moved tag can't change what runs here.
 # - The Rust toolchain comes from rust-toolchain.toml, so CI and local builds
-#   use the same compiler.
-# - Jobs for the UI, type drift, the Tauri build and e2e are added when the
-#   code they check exists.
+#   use the same compiler; Node from apps/desktop/.nvmrc and pnpm from
+#   apps/desktop/package.json (`packageManager`).
+# - Any Linux job that compiles gymos-desktop (the Tauri shell) needs
+#   WebKitGTK and friends first; the packages are cached between runs.
+#   Dev-profile builds don't embed the frontend, so they need no `pnpm build`.
+# - The Tauri WebDriver end-to-end test is its own ticket (PROMPT-4 T-13).
 
 name: CI
 
@@ -29,17 +32,24 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0" # smaller caches, no benefit in one-shot CI builds
   RUST_BACKTRACE: short
+  # Tauri 2's Linux build prerequisites (https://v2.tauri.app/start/prerequisites/).
+  TAURI_LINUX_PACKAGES: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
 jobs:
   # ---------------------------------------------------------------------------
   lint:
     name: Format and lint
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Tauri's Linux prerequisites
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: ${{ env.TAURI_LINUX_PACKAGES }}
+          version: tauri-2
       - name: Install pinned toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -75,6 +85,103 @@ jobs:
         run: cargo nextest run --workspace --all-features --locked
       - name: doctests
         run: cargo test --workspace --all-features --locked --doc
+
+  # ---------------------------------------------------------------------------
+  app-build:
+    name: App build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: apps/desktop/.nvmrc
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - name: Install UI dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the app (frontend embedded, no installer)
+        # Installers, signing and notarization are deferred (design.md §5).
+        run: pnpm tauri build --debug --no-bundle
+
+  # ---------------------------------------------------------------------------
+  ui:
+    name: UI (lint, types, tests, audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: apps/desktop/.nvmrc
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - name: Install UI dependencies
+        run: pnpm install --frozen-lockfile
+      - name: ESLint
+        run: pnpm lint
+      - name: tsc
+        run: pnpm typecheck
+      - name: Vitest (components, IPC mocked)
+        run: pnpm test
+      - name: Install Playwright's Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Playwright (smoke test, IPC mocked)
+        run: pnpm e2e
+      - name: Keep the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: apps/desktop/playwright-report/
+          retention-days: 7
+      - name: pnpm audit
+        run: pnpm audit --prod
+
+  # ---------------------------------------------------------------------------
+  type-drift:
+    name: TypeScript bindings are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tauri's Linux prerequisites
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: ${{ env.TAURI_LINUX_PACKAGES }}
+          version: tauri-2
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Regenerate apps/desktop/src/bindings.ts (DD-05, T-3)
+        run: cargo test -p gymos-desktop --locked --test bindings -- --ignored export_bindings
+      - name: Fail if the committed bindings were stale
+        run: git diff --exit-code -- apps/desktop/src/bindings.ts
 
   # ---------------------------------------------------------------------------
   portability:

@@ -2,12 +2,12 @@
 
 use core::fmt;
 
-use gymos_domain::{SessionExerciseId, SessionId};
+use gymos_domain::{Exercise, Session, SessionExerciseId, SessionId, Timestamp};
 
 use crate::command::{Command, CommandOutcome};
 use crate::commands;
 use crate::error::EngineError;
-use crate::ports::{Ports, Store};
+use crate::ports::{Ports, SessionHeader, Store};
 use crate::queries::{self, Baseline, SessionVerdicts};
 
 /**
@@ -83,6 +83,56 @@ impl<P: Ports> GymOs<P> {
      */
     pub fn session_verdicts(&self, session: SessionId) -> Result<SessionVerdicts, EngineError> {
         self.store.read(|tx| queries::session_verdicts(tx, session))
+    }
+
+    /**
+     * Every exercise, ordered by name ignoring case, then by the exact
+     * name, then by ID, so equal names still have a fixed order.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored exercise is
+     * invalid.
+     */
+    pub fn exercises(&self) -> Result<Vec<Exercise>, EngineError> {
+        self.store.read(|tx| queries::exercises(tx))
+    }
+
+    /**
+     * One whole session, with its entries and sets, for showing or
+     * reviewing it. It is a copy: changes go through [`GymOs::execute`].
+     *
+     * # Errors
+     *
+     * - [`EngineError::NotFound`] if the session is missing.
+     * - [`EngineError::Repo`] if the store fails or its data is invalid.
+     */
+    pub fn session(&self, session: SessionId) -> Result<Session, EngineError> {
+        self.store.read(|tx| queries::session(tx, session))
+    }
+
+    /**
+     * A page of session headers for a history list, newest first: by
+     * `started_at` (UTC), then by ID, both descending (the order "last
+     * time" uses, DD-15). Unfinished and deload sessions are included.
+     *
+     * `cursor` is the start time and ID of the last header of the previous
+     * page; `None` starts from the newest session. Pages are keyed by
+     * position, not by count, so logging a new session never shifts or
+     * repeats a later page. At most `limit` headers are returned; a page
+     * shorter than `limit` is the last one.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn sessions_before(
+        &self,
+        cursor: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionHeader>, EngineError> {
+        self.store
+            .read(|tx| queries::sessions_before(tx, cursor, limit))
     }
 }
 

@@ -467,3 +467,109 @@ pub fn a_replayed_command_never_changes_a_verdict<S: Store + Clone>(gym: &TestGy
     assert_eq!(gym.os().execute(extra).expect("the replay succeeds"), first);
     assert_eq!(verdicts(gym, today.session), after_first);
 }
+
+/**
+ * The exercise list reads like a picker: by name ignoring case, then by
+ * the exact name, then by ID (creation order, since IDs are time-ordered).
+ *
+ * # Panics
+ *
+ * If the engine or store misbehaves.
+ */
+pub fn the_exercise_list_is_ordered_by_name<S: Store + Clone>(gym: &TestGym<S>) {
+    assert_eq!(
+        gym.os().exercises().expect("an empty list is read"),
+        [],
+        "a new store has no exercises"
+    );
+    let squat = lift(gym, "squat");
+    let first_row = lift(gym, "Row");
+    let lower_bench = lift(gym, "bench press");
+    let deadlift = lift(gym, "Deadlift");
+    let second_row = lift(gym, "Row");
+    let bench = lift(gym, "Bench Press");
+
+    let listed = gym.os().exercises().expect("the list is read");
+    let ids: Vec<ExerciseId> = listed.iter().map(|e| e.id).collect();
+    assert_eq!(
+        ids,
+        [bench, lower_bench, deadlift, first_row, second_row, squat]
+    );
+    let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Bench Press",
+            "bench press",
+            "Deadlift",
+            "Row",
+            "Row",
+            "squat"
+        ]
+    );
+}
+
+/** Every session ID in the history, newest first, read `limit` at a time. */
+fn history_ids<S: Store + Clone>(gym: &TestGym<S>, limit: u16) -> Vec<SessionId> {
+    let mut ids = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = gym
+            .os()
+            .sessions_before(cursor, limit)
+            .expect("a page is read");
+        ids.extend(page.iter().map(|h| h.id));
+        match page.last() {
+            Some(last) if page.len() == usize::from(limit) => {
+                cursor = Some((last.started_at, last.id));
+            }
+            Some(_) | None => return ids,
+        }
+    }
+}
+
+/**
+ * The history pages newest first, whatever the page size, with no gaps or
+ * repeats: unfinished and deload sessions included, a tie in start time
+ * broken by the later-created (larger) ID, and an older session imported
+ * afterwards slotted in by its date. Logging a new session doesn't shift
+ * a page that was already read.
+ *
+ * # Panics
+ *
+ * If the engine or store misbehaves.
+ */
+pub fn the_history_pages_newest_first_without_gaps<S: Store + Clone>(gym: &TestGym<S>) {
+    let bench = lift(gym, "Bench Press");
+    assert_eq!(history_ids(gym, 10), [], "a new store has no history");
+    let plan = || SessionPlan::new().exercise(bench, sets(kg(100, 0), &[5]));
+    let monday = gym.log_session(&plan()).session;
+    let unfinished = gym.log_session(&plan().unfinished()).session;
+    let deload = gym.log_session(&plan().deload()).session;
+    /* Two imports at the same instant, a day before the rest. */
+    let day_before = Timestamp::new(TestGym::START.unix_millis() - DAY, TestGym::START.offset());
+    let tie_first = log_at(gym, day_before, bench, &sets(kg(90, 0), &[5]));
+    let tie_second = log_at(gym, day_before, bench, &sets(kg(90, 0), &[5]));
+    assert!(tie_first < tie_second, "IDs grow in creation order");
+
+    let newest_first = [deload, unfinished, monday, tie_second, tie_first];
+    for limit in [1, 2, 3, 5, 50] {
+        assert_eq!(history_ids(gym, limit), newest_first, "pages of {limit}");
+    }
+    assert_eq!(
+        gym.os().sessions_before(None, 0).expect("a page is read"),
+        [],
+        "a limit of zero reads nothing"
+    );
+
+    /* Read the first page, log a new session, then read on. */
+    let first_page = gym.os().sessions_before(None, 2).expect("a page is read");
+    let last = first_page.last().expect("the page is full");
+    gym.log_session(&plan());
+    let next = gym
+        .os()
+        .sessions_before(Some((last.started_at, last.id)), 2)
+        .expect("a page is read");
+    let next: Vec<SessionId> = next.iter().map(|h| h.id).collect();
+    assert_eq!(next, [monday, tie_second]);
+}

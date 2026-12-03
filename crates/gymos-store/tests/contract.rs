@@ -42,6 +42,10 @@ contract!(
     every_outcome_round_trips,
     saving_a_session_replaces_it,
     sessions_containing_lists_every_match,
+    an_empty_store_lists_nothing,
+    exercises_lists_every_exercise_once,
+    sessions_page_is_newest_first,
+    sessions_page_is_keyed_by_position,
 );
 
 #[test]

@@ -1,0 +1,45 @@
+[package]
+name = "gymos-desktop"
+description = "GymOs desktop shell: the Tauri app, its IPC commands, and the real clock and ID adapters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The lib + main split is what lets this crate build for iOS and Android
+# later (kernel-architecture §6.6). The mobile crate types (`staticlib`,
+# `cdylib`) and the `_lib` suffix they need on Windows (cargo#8519) come
+# with the phone milestone; desktop only needs the default rlib.
+[lib]
+name = "gymos_desktop"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+gymos-domain.workspace = true
+gymos-engine.workspace = true
+gymos-store.workspace = true
+jiff.workspace = true
+log.workspace = true
+serde.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri.workspace = true
+tauri-plugin-log.workspace = true
+tauri-specta.workspace = true
+# The shell is the only crate that generates IDs (DD-03): `v7` brings the
+# RNG, `std` the system clock that `Uuid::now_v7` reads. The kernel's uuid
+# stays without either (checked by the wasm32 CI job).
+uuid = { workspace = true, features = ["std", "v7"] }
+
+[dev-dependencies]
+gymos-testkit.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

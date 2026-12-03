@@ -7,8 +7,8 @@
 [workspace]
 # Set explicitly: a virtual manifest has no package edition to imply it.
 resolver = "3"
-# apps/desktop/src-tauri and xtask join this list when they are scaffolded.
-members = ["crates/*"]
+# xtask joins this list when it is scaffolded.
+members = ["crates/*", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.0.0" # internal crates are not versioned; nothing is published yet
@@ -27,11 +27,12 @@ publish = false
 #   gymos-engine  -> gymos-domain
 #   gymos-store   -> gymos-engine, gymos-domain
 #   gymos-testkit -> gymos-engine, gymos-domain   (dev-dependency only)
-#   gymos-desktop -> all of the above
+#   gymos-desktop -> all of the above             (apps/desktop/src-tauri)
 [workspace.dependencies]
 # Internal crates.
 gymos-domain = { path = "crates/gymos-domain" }
 gymos-engine = { path = "crates/gymos-engine" }
+gymos-store = { path = "crates/gymos-store" }
 gymos-testkit = { path = "crates/gymos-testkit" }
 
 # External.
@@ -44,11 +45,41 @@ uuid = { version = "1.29.2", default-features = false } # no RNG: IDs are genera
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache"] }
 rusqlite_migration = "2.7.0"
 
+# The desktop shell (gymos-desktop) only; deny.toml keeps Tauri out of the
+# kernel. Tauri stays on 2.x stable (T-2): 3.0 is still an alpha.
+# Tauri's defaults minus `common-controls-v6`: that feature imports a Windows
+# function (TaskDialogIndirect) that needs an app manifest, which test
+# binaries don't have, so every gymos-desktop test would crash on launch.
+tauri = { version = "2.12.7", default-features = false, features = [
+  "wry",
+  "compression",
+  "dynamic-acl",
+  "x11",
+  "dbus",
+] }
+tauri-build = "2.7.6"
+# Logs to the OS log directory, from Rust only: no JavaScript permission is
+# granted for it (T-10).
+tauri-plugin-log = "2.10.2"
+log = "0.4.35"
+serde = { version = "1.0.229", features = ["derive"] }
+# Reads the OS time zone for the local UTC offset (T-5). Only the shell's
+# `SystemClock` calls it.
+jiff = "1.0.2"
+# TypeScript bindings for the IPC commands and DTOs (T-3, DD-05). Release
+# candidates, so pinned exactly: tauri-specta itself pins this specta, and
+# an upgrade is a deliberate, manual bump of all three.
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "=0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+
 # Dev-only.
 # Defaults off: `std` is all the property tests need. This drops the fork,
 # timeout and bit-set features, so the dev tree stays small.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile = "3.27.0"
+# Hostile and malformed IPC payloads in the shell's DTO tests.
+serde_json = "1.0.154"
 
 # ---------------------------------------------------------------------------
 # Lints. NOT inherited implicitly: every member needs `[lints] workspace = true`.

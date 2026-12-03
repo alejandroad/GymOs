@@ -70,6 +70,31 @@ pub(crate) fn load_exercise(
     raw.map(|raw| raw.into_exercise(id)).transpose()
 }
 
+/**
+ * Every live exercise, by ID. Ordering them for a screen is the engine's
+ * job; ordering here only keeps reads repeatable.
+ */
+pub(crate) fn list_exercises(conn: &Connection) -> Result<Vec<Exercise>, RepoError> {
+    let mut statement = conn
+        .prepare_cached(
+            "SELECT name, mode, scheme_min_reps, scheme_max_reps,
+                    scheme_increment_hundredths, scheme_increment_unit, scheme_increment_ng, id
+             FROM exercises WHERE deleted = 0
+             ORDER BY id",
+        )
+        .repo()?;
+    let rows = statement
+        .query_map([], |row| Ok((Raw::read(row)?, row.get::<_, Vec<u8>>(7)?)))
+        .repo()?;
+    let mut exercises = Vec::new();
+    for row in rows {
+        let (raw, id) = row.repo()?;
+        let id = exercise_id(&id).ok_or_else(|| corrupt(TABLE, &"<invalid id>", "id"))?;
+        exercises.push(raw.into_exercise(id)?);
+    }
+    Ok(exercises)
+}
+
 /** The columns of one row, before validation. */
 struct Raw {
     name: String,
@@ -82,6 +107,7 @@ struct Raw {
 }
 
 impl Raw {
+    /** Reads columns 0 to 6. */
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             name: row.get(0)?,

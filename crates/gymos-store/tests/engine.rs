@@ -55,6 +55,8 @@ stories!(
     rotating_templates_each_progress_against_their_own_history,
     importing_an_older_session_moves_the_baseline_of_later_ones,
     a_replayed_command_never_changes_a_verdict,
+    the_exercise_list_is_ordered_by_name,
+    the_history_pages_newest_first_without_gaps,
 );
 
 /* ---- rollback under a real transaction ---------------------------------- */

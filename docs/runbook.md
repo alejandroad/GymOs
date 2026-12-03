@@ -4,10 +4,9 @@ Commands for working on the Rust workspace day to day. These mirror what
 `.github/workflows/ci.yml` runs — if a command passes here, the matching CI
 job should pass too.
 
-There is no binary yet: the workspace is domain + engine + store crates
-(`docs/design.md` DD-03). "Running" the project today means building and
-testing the workspace; a `cargo run` entry point arrives with the Tauri
-shell (`apps/`) and `xtask`.
+The workspace is the kernel (domain, engine and store crates) plus the
+desktop shell, `gymos-desktop` in `apps/desktop/src-tauri`, whose React UI
+lives in `apps/desktop` (`docs/design.md` DD-03). See "Run the app" below.
 
 ## Setup
 
@@ -22,6 +21,56 @@ cargo install cargo-nextest --locked
 # Supply-chain checks (advisories, licenses, bans) used in CI.
 cargo install cargo-deny --locked
 ```
+
+The UI needs Node and pnpm at the versions pinned in `apps/desktop`
+(`.nvmrc` and `packageManager` in `package.json`):
+
+```sh
+# Node 26 (Active LTS). With nvm, from apps/desktop:
+nvm install && nvm use
+
+# pnpm. Node 26 no longer ships corepack, so install the pinned version.
+npm install -g pnpm@12.23.0
+
+# The UI's dependencies, exactly as locked.
+pnpm --dir apps/desktop install --frozen-lockfile
+
+# Chromium for the Playwright smoke test (once per machine).
+pnpm --dir apps/desktop exec playwright install chromium
+```
+
+On Linux, Tauri also needs WebKitGTK and friends before `gymos-desktop`
+compiles (`TAURI_LINUX_PACKAGES` in `.github/workflows/ci.yml`).
+
+## Run the app
+
+All from `apps/desktop`:
+
+```sh
+# Development: Vite with hot reload, plus the Tauri window.
+pnpm tauri dev
+
+# A debug build with the frontend embedded, as CI builds it on Windows and
+# macOS. No installer: bundling, signing and notarization are deferred.
+pnpm tauri build --debug --no-bundle
+../../target/debug/gymos
+```
+
+Where the app keeps things (identifier `io.github.alejandroad.gymos`, T-4;
+never change it without a data-migration plan):
+
+| What | macOS | Windows |
+|---|---|---|
+| Database (`gymos.db`) and pre-migration backups (`gymos.db.<UTC time>.bak`) | `~/Library/Application Support/io.github.alejandroad.gymos/` | `%APPDATA%\io.github.alejandroad.gymos\` |
+| Logs (`GymOs.log`, rotated at 1 MiB, 5 kept) | `~/Library/Logs/io.github.alejandroad.gymos/` | `%LOCALAPPDATA%\io.github.alejandroad.gymos\logs\` |
+
+A database the app can't open (a newer schema, a corrupt file) is left
+untouched, and the app shows why instead of starting (T-8).
+
+`cargo build`, `cargo test`, `cargo clippy` and the pre-commit hook don't
+need the frontend built: dev-profile builds point the window at the Vite dev
+server (`devUrl`) and embed nothing. Only `pnpm tauri build` embeds
+`apps/desktop/dist`, and it runs `pnpm build` itself first.
 
 ## Build
 
@@ -84,6 +133,33 @@ as proof:
 cargo check -p gymos-domain -p gymos-engine --target wasm32-unknown-unknown --locked
 ```
 
+## UI checks
+
+All from `apps/desktop`, as the `ui` CI job runs them:
+
+```sh
+pnpm lint          # ESLint (strict, type-checked; `any` and dangerouslySetInnerHTML banned)
+pnpm typecheck     # tsc, strict + noUncheckedIndexedAccess + exactOptionalPropertyTypes
+pnpm test          # Vitest + React Testing Library, IPC mocked
+pnpm e2e           # Playwright smoke test in Chromium, IPC mocked
+pnpm audit --prod  # known vulnerabilities in what ships
+```
+
+## TypeScript bindings
+
+`apps/desktop/src/bindings.ts` is generated from the Rust DTOs and commands
+(DD-05) and committed. After changing a DTO, an error code or a command,
+regenerate it:
+
+```sh
+cargo test -p gymos-desktop --test bindings -- --ignored export_bindings
+```
+
+`cargo test` fails while the committed file is stale, and the `type-drift`
+CI job regenerates it and fails on any diff. A new command must also be
+added to `apps/desktop/src-tauri/src/command_names.rs` (the app manifest)
+and granted in `capabilities/default.json`; tests check all three agree.
+
 ## Supply chain
 
 ```sh
@@ -101,7 +177,8 @@ cargo fmt --all --check \
   && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings \
   && cargo nextest run --workspace --all-features --locked \
   && cargo test --workspace --all-features --locked --doc \
-  && cargo deny check
+  && cargo deny check \
+  && (cd apps/desktop && pnpm lint && pnpm typecheck && pnpm test && pnpm e2e && pnpm audit --prod)
 ```
 
 ## Dependencies
