@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window: exactly the GymOs commands the UI calls (PROMPT-4 §6.3), and nothing from Tauri's core or any plugin.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-startup-status",
+    "allow-list-exercises",
+    "allow-create-exercise",
+    "allow-start-session",
+    "allow-add-exercise",
+    "allow-log-set",
+    "allow-set-deload",
+    "allow-finish-session",
+    "allow-get-session",
+    "allow-list-sessions",
+    "allow-session-verdicts"
+  ]
+}

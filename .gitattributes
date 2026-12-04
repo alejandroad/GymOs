@@ -11,3 +11,5 @@
 *.woff binary
 *.woff2 binary
 *.zip binary
+# SQLite databases (the store's committed fixtures)
+*.sqlite binary

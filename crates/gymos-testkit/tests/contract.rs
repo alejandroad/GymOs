@@ -57,6 +57,26 @@ fn sessions_containing_lists_every_match() -> Result<(), EngineError> {
 }
 
 #[test]
+fn an_empty_store_lists_nothing() -> Result<(), EngineError> {
+    scenarios::an_empty_store_lists_nothing(&FakeStore::new())
+}
+
+#[test]
+fn exercises_lists_every_exercise_once() -> Result<(), EngineError> {
+    scenarios::exercises_lists_every_exercise_once(&FakeStore::new())
+}
+
+#[test]
+fn sessions_page_is_newest_first() -> Result<(), EngineError> {
+    scenarios::sessions_page_is_newest_first(&FakeStore::new())
+}
+
+#[test]
+fn sessions_page_is_keyed_by_position() -> Result<(), EngineError> {
+    scenarios::sessions_page_is_keyed_by_position(&FakeStore::new())
+}
+
+#[test]
 fn run_all_covers_every_scenario() -> Result<(), EngineError> {
     scenarios::run_all(FakeStore::new)
 }

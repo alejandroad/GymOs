@@ -12,6 +12,26 @@ updates:
       include: scope
     open-pull-requests-limit: 5
 
+  # The desktop UI (DD-11). Exact versions are pinned in package.json and
+  # pnpm's lockfile; React, Vite and testing tools arrive grouped by kind.
+  - package-ecosystem: npm
+    directory: /apps/desktop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    open-pull-requests-limit: 5
+    groups:
+      tauri:
+        patterns: ["@tauri-apps/*"]
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      lint:
+        patterns: ["eslint", "@eslint/*", "typescript-eslint", "eslint-plugin-*", "globals"]
+      test:
+        patterns: ["vitest", "@testing-library/*", "jsdom", "@playwright/test"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

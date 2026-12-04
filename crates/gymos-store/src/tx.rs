@@ -12,7 +12,7 @@
 
 use core::fmt;
 
-use gymos_domain::{Exercise, ExerciseId, Session, SessionId};
+use gymos_domain::{Exercise, ExerciseId, Session, SessionId, Timestamp};
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, Store, WriteTx,
 };
@@ -89,6 +89,18 @@ impl ReadTx for SqliteRead<'_> {
     fn sessions_containing(&self, exercise: ExerciseId) -> Result<Vec<SessionHeader>, RepoError> {
         rows::sessions_containing(self.conn, exercise)
     }
+
+    fn exercises(&self) -> Result<Vec<Exercise>, RepoError> {
+        rows::list_exercises(self.conn)
+    }
+
+    fn sessions_page(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionHeader>, RepoError> {
+        rows::sessions_page(self.conn, before, limit)
+    }
 }
 
 impl ReadTx for SqliteWrite<'_> {
@@ -102,6 +114,18 @@ impl ReadTx for SqliteWrite<'_> {
 
     fn sessions_containing(&self, exercise: ExerciseId) -> Result<Vec<SessionHeader>, RepoError> {
         rows::sessions_containing(self.conn, exercise)
+    }
+
+    fn exercises(&self) -> Result<Vec<Exercise>, RepoError> {
+        rows::list_exercises(self.conn)
+    }
+
+    fn sessions_page(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionHeader>, RepoError> {
+        rows::sessions_page(self.conn, before, limit)
     }
 }
 

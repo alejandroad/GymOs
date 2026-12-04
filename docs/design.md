@@ -1,6 +1,6 @@
 # GymOs: Design Decisions (Rust + Tauri)
 
-**Status:** Accepted · **Date:** 2026-11-03 · **Updated:** 2026-11-19 (DD-04 implemented: the SQLite store; DD-15 replays return the original outcome) · 2026-11-16 (DD-13 implemented; DD-15 added and implemented; DD-03 port shapes; open questions 2 and 4 resolved) · **Owner:** Alejandro
+**Status:** Accepted · **Date:** 2026-11-03 · **Updated:** 2026-11-25 (the desktop shell, PROMPT-4: DD-02, DD-05, DD-06, DD-07 and DD-11 implemented; DD-03 list queries; open question 1 resolved) · 2026-11-19 (DD-04 implemented: the SQLite store; DD-15 replays return the original outcome) · 2026-11-16 (DD-13 implemented; DD-15 added and implemented; DD-03 port shapes; open questions 2 and 4 resolved) · **Owner:** Alejandro
 **Supersedes:** the stack, platform and workflow parts of `docs/HANDOFF.md` v1.5 (D6, D11, D15, D23, rules 13 and 15, the E0 tickets) and ADR 0001 (local Node server with `node:sqlite`).
 **Unchanged:** the product. The principles (§1.2), the core loop (§1.3) and the product spec (§3), now in [`docs/product.md`](product.md), still define what GymOs does. This document defines how it is built.
 
@@ -55,6 +55,13 @@
 - The capability model gives an explicit allowlist for every command the UI can call, which is a concrete OWASP control.
 - Tauri 2 has iOS and Android targets, which keeps "phone last" on a path that reuses the same core. **Fallback** if Tauri mobile is not good enough when we get there: expose the core to native Swift/Kotlin apps through UniFFI. The business logic is still written once.
 
+**Implemented** (amended 2026-11-25, desktop-shell PRs 4a and 4b; [`docs/prompts/PROMPT-4-desktop-shell.md`](prompts/PROMPT-4-desktop-shell.md) T-1, T-2, T-4, T-8, T-10):
+- **Tauri 2.12 stable**, not 3.0 (still an alpha). Upgrading to 3 is its own ticket once 3 is stable (§5).
+- **`gymos-desktop`** lives in `apps/desktop/src-tauri` as a workspace member, with the `lib.rs` + one-line `main.rs` split. Desktop builds the default rlib; the mobile crate types (`staticlib`, `cdylib`) and the `_lib` name they need on Windows (cargo#8519) come with the phone milestone.
+- **Identifier `io.github.alejandroad.gymos`.** It decides the app-data directory, so changing it strands every user's database; never change it without a data-migration plan. The database is `<app_data_dir>/gymos.db`, resolved by Tauri's path API and passed in as `StoreConfig` (DD-04). The pre-migration backup label is the clock's UTC time, `YYYY-MM-DDTHH-MM-SSZ`.
+- **A database that can't be opened doesn't stop the app.** Managed state is `Backend::{Ready(Arc<App>), Unavailable(IpcError)}`: every command returns the stored error, and `startup_status` gives the UI a readable screen with the database path, the backup folder and, for a newer schema, both versions. The file is left untouched. The window is created only after that state exists. Panics are logged; if Tauri can't start at all, before logging works, `run()` writes `gymos-startup-error.txt` to the OS temp directory and exits with status 1, the one `#[expect(clippy::exit)]`.
+- **Logging** is `tauri-plugin-log`, used from Rust only (no JavaScript permission): the OS log directory, rotated at 1 MiB with 5 kept, plus stdout. Full error detail is logged; set values and notes only at `debug`.
+
 ### DD-03 · Layered architecture
 
 ```
@@ -93,6 +100,8 @@
 - **Writes work on whole aggregates.** `WriteTx` saves a whole `Exercise` or `Session` and records each applied `CommandId` with its outcome (`begin_command` / `finish_command`, DD-15). There are no per-field setters, so business sequencing never leaks into an adapter. Choosing among stored rows ("last time", DD-15) is the engine's job; the store only lists candidates.
 - **Sync kernel, async shell.** Every port and engine method is synchronous and takes `&self`; interior mutability lives inside the store. The shell runs engine calls off the UI thread (`spawn_blocking`).
 - **Clock and IDs.** `Clock::now() -> Timestamp`; `IdGen::next_id() -> Uuid`, wrapped by the engine in the right ID type. The domain re-exports `Uuid`, so the engine needs no direct `uuid` dependency.
+  - **The real adapters live in the shell** (amended 2026-11-25, PROMPT-4 T-5). `SystemClock` reads the instant and the OS time zone's offset in one `jiff::ZonedDateTime::now()` call, which works in a multi-threaded process on Windows and macOS; it never goes backwards within a process, so a wall-clock correction can't make a session end before it starts. `UuidV7` is `Uuid::now_v7()`, whose shared context keeps IDs strictly increasing within one millisecond and across threads (DD-15's tie-break needs that). `clippy.toml` disallows both calls, and `Uuid::now_v7`, everywhere else; each adapter opts out once.
+- **List queries** (amended 2026-11-25, PROMPT-4 T-6). `ReadTx` gained `exercises()` (every exercise, unordered) and `sessions_page(before, limit)` (headers newest first by `started_at` UTC then ID, both descending, strictly after the cursor: keyset pagination on the `sessions_by_start` index, checked by a query-plan test). `GymOs` gained `exercises()` (ordered by name ignoring case, then exact name, then ID), `session(id)` and `sessions_before(cursor, limit)`. Contract scenarios hold the fake and SQLite to the same order and boundaries.
 
 ### DD-04 · Storage: rusqlite
 - **`bundled` feature:** ships its own SQLite, so Windows and macOS behave identically.
@@ -123,10 +132,28 @@
 - **Rust is the source of truth for types.** TS types are generated from Rust structs and enums (specta or ts-rs; pick at scaffold time). The UI can't drift from the domain model.
 - **Revisit:** Leptos (an all-Rust UI) only for a possible v2 UI.
 
+**Type generation: `tauri-specta`** (decided 2026-11-25 after the T-3 spike; resolves open question 1).
+- **Versions,** pinned exactly because they are release candidates: `tauri-specta =2.0.0-rc.29`, `specta =2.0.0-rc.28`, `specta-typescript =0.0.15`. An upgrade is a deliberate bump of all three.
+- **The spike passed all five criteria.** It builds with `-D warnings` on Tauri 2.12; `Result<T, IpcError>` comes out as a typed `{ status: "ok", data } | { status: "error", error: IpcError }` union; tagged enums (`SetMetricsDto`, `SignalDto`) are discriminated unions; two exports are byte-identical; and tauri-specta's own dependency tree is all MIT. Its one supply-chain finding is that `paste`, through `specta`, is unmaintained (RUSTSEC-2024-0436). That is an advisory, not a license; see DD-11.
+- **What it generates.** One builder in `gymos-desktop/src/bindings.rs` both registers the commands with Tauri and exports `apps/desktop/src/bindings.ts`: every DTO as a type and every command as a typed function, so renaming a command, an argument or a field breaks `tsc`. Serde phases are off (one TS type per DTO; an optional field is the stricter `T | null`). The file also carries typed `mockCommands` helpers for the UI's tests, which tree-shake out of the app bundle.
+- **No 64-bit numbers.** `specta-typescript` refuses `i64`/`u64` by default, and that setting stays. The one exception, `TimestampDto::utc_ms`, is marked `#[specta(type = specta_typescript::Number)]` on purpose and checked against ±(2^53 − 1) on input. Volumes and e1RMs cross as decimal strings formatted in Rust.
+- **Drift check.** `cargo test -p gymos-desktop --test bindings -- --ignored export_bindings` rewrites the file; the default test run fails when the committed file is stale, and the `type-drift` CI job regenerates it and fails on any diff.
+
+**The UI toolchain** (PROMPT-4 T-9, T-13): Node 26 (Active LTS since 2026-10-28) pinned in `.nvmrc` and `engines`; pnpm 12 pinned in `packageManager`, which also enforces a minimum release age on every dependency; Vite 8, React 19, TypeScript **6.0** (not 7.0: typescript-eslint supports only TS below 6.1 so far) with `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; ESLint 10 with typescript-eslint's strict type-checked rules and React hooks. No component kit and no TanStack Query yet: open question 3 waits for the charts PR. A small typed client (`src/ipc.ts`) wraps the bindings: every call settles to an `Outcome`, and a rejection that isn't an `IpcError` (Tauri refusing a malformed call) becomes `INTERNAL`.
+
 ### DD-06 · IPC boundary
 - Communication is Tauri IPC (`invoke`). There is no HTTP server and no open port.
 - Each command: deserialize → construct domain newtypes (validation) → one engine call → map the result or error.
 - **Least privilege:** Tauri capabilities allowlist only the commands the UI needs. A strict Content Security Policy in the Tauri config. No remote content in the web view.
+
+**Implemented** (amended 2026-11-25, PROMPT-4 T-7, T-11):
+- **Eleven commands**, each an `async fn` that runs its handler on Tauri's blocking pool (`spawn_blocking`; a non-async command would run on the main thread). A panic there becomes `INTERNAL` and the store rolls back (S-1). Handlers are plain functions generic over `P: Ports`, so tests drive them over SQLite without a Tauri runtime.
+- **Every command needs a permission.** `build.rs` declares the commands in an app manifest, from the same list (`command_names.rs`) tests compare with the registered commands, the bindings and the capability. `capabilities/default.json` grants the `main` window exactly those eleven `allow-…` permissions and nothing from `core:` (the UI only invokes the app's own commands). No plugin exposes anything to JavaScript.
+- **CSP:** `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `connect-src ipc: http://ipc.localhost`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, `form-action 'none'`. The Vite build emits no inline script or style. A separate `devCsp` allows what Vite's hot reload needs (`'unsafe-inline'` and `ws://localhost:5173`) in development only.
+- `freezePrototype: true` and `withGlobalTauri: false`. Devtools are only in debug builds (Tauri's default).
+- **DTOs** live in the shell; no kernel crate derives `serde` or `specta` (kernel-architecture §5.5). JSON is camelCase, IDs are UUID strings, enums are tagged unions, and no float crosses either way. `TryFrom<Dto>` runs the domain constructors, so a rejected value is `INVALID_INPUT` with the field's camelCase path (`set.metrics.reps`). Input DTOs deny unknown fields.
+- **Where malformed calls stop.** A payload that doesn't match a DTO's shape (a wrong type, an unknown tag, an extra field) is refused by Tauri's deserializer before the command runs, as a plain string, not an `IpcError`. Only a hostile or buggy caller can send one, since the generated types make it a compile error; the UI shows any such rejection as `INTERNAL`.
+- **Isolation pattern deferred:** there are no third-party scripts in the web view to isolate from.
 
 ### DD-07 · Error handling
 
@@ -137,6 +164,20 @@
 | `gymos-store` | Converts `rusqlite::Error` into `RepoError` | SQLite details stay in the Impl layer |
 | `gymos-desktop` | Maps `EngineError` once into a serializable `IpcError { code, message }` | Stable codes; no internals reach the UI |
 | `ui/` | Switches on `code` (generated type) | Never parses message strings |
+
+**The IPC codes** (implemented 2026-11-25, PROMPT-4 T-7). `IpcError { code, message, field }`: the message is a generic English sentence per code, never an internal detail, and `field` is set only for `INVALID_INPUT`. The UI keeps its own wording per code. Each mapping is an exhaustive `match` with no `_` arm, so a new variant can't compile until it has a code, and a test constructs every variant.
+
+| `ErrorCode` | From |
+|---|---|
+| `INVALID_INPUT` | A DTO the domain constructors reject (`field` set) |
+| `EXERCISE_NOT_FOUND`, `SESSION_NOT_FOUND`, `ENTRY_NOT_FOUND` | `EngineError::NotFound(Missing::…)` |
+| `ENDS_BEFORE_START`, `MODE_MISMATCH`, `DUPLICATE_ENTRY` | `EngineError::Domain(DomainError::Session(…))` |
+| `DATA_INCONSISTENT` | `EngineError::Domain(DomainError::Verdict(…))`: stored data is inconsistent (D-4) |
+| `DATA_CORRUPT` | `RepoError::Corrupt` (the UI can offer a backup) |
+| `STORAGE_FAILED` | `RepoError::Backend` |
+| `SCHEMA_TOO_NEW` | `OpenError::NewerSchema`, at startup |
+| `STORE_UNAVAILABLE` | Any other `OpenError`, or no app-data directory, at startup |
+| `INTERNAL` | A panic on the blocking pool, a command ID reused for a different action (the engine replays the other command's outcome), or a rejection that isn't an `IpcError` |
 
 - `anyhow` only in the binary and in tests, never in library crates.
 - No panics in library crates: `clippy::unwrap_used` and `clippy::expect_used` are denied there.
@@ -192,6 +233,12 @@
 | App build | Windows, macOS | Full Tauri build |
 | End-to-end | Windows | Tauri WebDriver smoke test |
 | Commit format | Linux | Conventional Commits check |
+
+**Implemented for the shell** (amended 2026-11-25, PROMPT-4 T-12, T-13):
+- **Linux compiles Tauri.** The lint job (and the type-drift job) install Tauri's Linux prerequisites, WebKitGTK and friends, with plain `apt-get` (a caching action hid failed downloads), so `clippy --workspace` keeps covering `gymos-desktop` on Linux. Dev-profile builds point the window at the Vite dev server and embed no frontend, so no job needs `pnpm build` before compiling Rust.
+- **New jobs:** `app-build` (Windows, macOS: `pnpm tauri build --debug --no-bundle`, frontend embedded, no installer); `ui` (Linux: ESLint, `tsc`, Vitest, Playwright against mocked IPC, `pnpm audit --prod`); `type-drift` (Linux: regenerate `bindings.ts`, `git diff --exit-code`). The Tauri WebDriver end-to-end test is its own ticket.
+- **Dependabot** covers npm in `apps/desktop`, grouped by kind. pnpm 12's minimum release age refuses packages published within the last day, and nothing in `apps/desktop` overrides it.
+- **`cargo-deny`:** `tauri-plugin-log` and `tauri-specta` are added as wrappers of the `tauri` ban. Approved by the owner on 2026-11-25 (PROMPT-3 §8): MPL-2.0 is excepted crate by crate for the five MPL crates Tauri itself brings (`cssparser`, `cssparser-macros`, `dtoa-short`, `selectors` through `tauri-utils`; `option-ext` through `dirs`), and RUSTSEC-2024-0436 (`paste` unmaintained, a compile-time macro reached only through `specta`) is ignored until 2027-02-25 or a stable specta 2.0, whichever comes first.
 
 **Security:**
 - `cargo-deny`: vulnerable crates (RustSec advisories), licenses not compatible with MIT, unknown sources.
@@ -411,12 +458,17 @@ Small deviations are fine if the official Tauri scaffold prefers them.
 | Per-template scheme override and kind-based default rep ranges (DD-15) | With templates and an `ExerciseKind` |
 | Sync outbox table (DD-15) | With multi-device sync (M2) |
 | Detecting a reused `CommandId` with a different payload (DD-15) | When importers or sync first replay commands from outside the app |
+| Upgrading to Tauri 3 (DD-02) | Once Tauri 3 is stable; with `tauri-specta` support for it |
+| Mobile crate types (`staticlib`, `cdylib`) and the `_lib` crate name for `gymos-desktop` (DD-02) | Phone milestone |
+| Derived values (e1RM, volume) in the user's preferred unit; today e1RM uses the unit of the session's best set and volume is kg·reps (DD-05) | With the profile's unit preferences |
+| TypeScript 7 for the UI (DD-05) | Once typescript-eslint supports it |
+| `tauri-specta` 2.0 stable (DD-05) | When it is released; until then exact RC pins |
 
 ## 6. Open questions (decide at scaffold or schema time)
 
-1. **Type generation:** specta vs ts-rs.
+1. ~~**Type generation:** specta vs ts-rs.~~ **Resolved 2026-11-25:** `tauri-specta`, after the T-3 spike (DD-05).
 2. ~~**Sync-ready columns in schema v1.**~~ **Resolved 2026-11-16:** they ship in schema v1 (DD-04).
-3. **UI libraries:** component kit (shadcn/ui?) and data fetching over IPC (TanStack Query?).
+3. **UI libraries:** component kit (shadcn/ui?) and data fetching over IPC (TanStack Query?). Still open: the walking skeleton uses neither, and the charts PR decides with real data (PROMPT-4 T-9).
 4. ~~**Command model.**~~ **Resolved 2026-11-16:** `Command` + `CommandId` idempotency from day one; the outbox table comes with sync (DD-15).
 5. **Timeline:** re-plan M1 after the scaffold, based on actual Rust velocity.
 6. **Session-level overload boolean (DD-13):** the spec only gives counts ("4 of 6 exercises progressed"). If a single session yes/no is wanted, define it explicitly, for example "at least one exercise progressed and none regressed". This is a product decision, not something the engine infers. Until then, `SessionVerdict` holds counts only.

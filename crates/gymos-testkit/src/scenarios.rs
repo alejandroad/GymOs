@@ -15,7 +15,7 @@ use gymos_domain::progression::{ProgressionScheme, RepRange};
 use gymos_domain::{
     Distance, DurationSecs, Effort, Exercise, ExerciseId, ImportFormat, Note, Rir, Session,
     SessionExercise, SessionExerciseId, SessionId, SetId, SetMetrics, SetType, Source, TemplateId,
-    TrackingMode, Uuid,
+    Timestamp, TrackingMode, UtcOffset, Uuid,
 };
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, IdGen, Missing, ReadTx, SessionHeader, Store, WriteTx,
@@ -99,6 +99,10 @@ pub fn run_all<S: Store>(make: impl Fn() -> S) -> Result<(), EngineError> {
     every_outcome_round_trips(&make())?;
     saving_a_session_replaces_it(&make())?;
     sessions_containing_lists_every_match(&make())?;
+    an_empty_store_lists_nothing(&make())?;
+    exercises_lists_every_exercise_once(&make())?;
+    sessions_page_is_newest_first(&make())?;
+    sessions_page_is_keyed_by_position(&make())?;
     Ok(())
 }
 
@@ -541,6 +545,215 @@ pub fn sessions_containing_lists_every_match<S: Store>(store: &S) -> Result<(), 
         );
         let unknown = ExerciseId::from_uuid(Uuid::from_u128(404));
         assert_eq!(tx.sessions_containing(unknown)?, []);
+        Ok(())
+    })
+}
+
+/**
+ * An empty store lists no exercises and no sessions.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn an_empty_store_lists_nothing<S: Store>(store: &S) -> Result<(), EngineError> {
+    store.read(|tx| {
+        assert_eq!(tx.exercises()?, []);
+        assert_eq!(tx.sessions_page(None, u16::MAX)?, []);
+        Ok(())
+    })
+}
+
+/**
+ * `exercises` lists every saved exercise exactly once, as last saved: an
+ * exercise saved twice appears once, with its new name.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn exercises_lists_every_exercise_once<S: Store>(store: &S) -> Result<(), EngineError> {
+    let (mut exercises, session) = rich_fixture();
+    exercises.push(bench());
+    exercises.push(squat());
+    seed(store, &exercises, std::slice::from_ref(&session))?;
+    let mut renamed = bench();
+    renamed.name = name("Bench Press (paused)");
+    seed(store, std::slice::from_ref(&renamed), &[])?;
+
+    let mut expected: Vec<Exercise> = exercises
+        .into_iter()
+        .map(|e| {
+            if e.id == renamed.id {
+                renamed.clone()
+            } else {
+                e
+            }
+        })
+        .collect();
+    expected.sort_by_key(|e| e.id);
+    store.read(|tx| {
+        let mut listed = tx.exercises()?;
+        listed.sort_by_key(|e| e.id);
+        assert_eq!(listed, expected);
+        Ok(())
+    })
+}
+
+/** A session at `utc_ms` with a local offset of `offset_min` minutes. */
+#[expect(
+    clippy::expect_used,
+    reason = "fixture built from known-valid literals; an invalid one is a bug in the scenario"
+)]
+fn local(utc_ms: i64, offset_min: i16) -> Timestamp {
+    Timestamp::new(
+        utc_ms,
+        UtcOffset::from_minutes(offset_min).expect("valid offset"),
+    )
+}
+
+/**
+ * Five sessions, newest first. IDs deliberately don't follow time (only
+ * ties are broken by ID), two sessions share a start time (the larger ID is
+ * newer, DD-15), local offsets disagree with UTC order, and the mix covers
+ * finished, unfinished, deload, template, empty and multi-entry sessions.
+ */
+fn history(ids: &SeqIds) -> [Session; 5] {
+    let one = |n, at| SessionBuilder::new(session_id(n), at);
+    [
+        /* Newest: 9 s UTC, though its local clock reads earlier than 5 s. */
+        one(10, local(9_000, -600))
+            .entry(entry_id(11), &bench(), [working(kg(100, 0), 5)])
+            .finished_at(local(9_500, -600))
+            .build(ids),
+        /* A tie at 5 s: session 30 has the larger ID, so it is newer. */
+        one(30, local(5_000, 0))
+            .entry(entry_id(31), &bench(), [working(kg(90, 0), 5)])
+            .entry(entry_id(32), &squat(), [working(kg(120, 0), 5)])
+            .entry(entry_id(33), &bench(), [working(kg(60, 0), 10)])
+            .build(ids),
+        one(20, local(5_000, 600))
+            .template(TemplateId::from_uuid(Uuid::from_u128(7)))
+            .deload()
+            .finished_at(local(6_000, 600))
+            .build(ids),
+        one(40, local(3_000, 840))
+            .entry(entry_id(41), &squat(), [working(kg(140, 0), 3)])
+            .finished_at(local(4_000, 840))
+            .build(ids),
+        /* Oldest, and empty. */
+        one(50, local(1_000, 0))
+            .finished_at(local(2_000, 0))
+            .build(ids),
+    ]
+}
+
+/** The page cursor that resumes after `session`. */
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "every caller passes it straight to `sessions_page`, which takes an Option"
+)]
+fn after(session: &Session) -> Option<(Timestamp, SessionId)> {
+    Some((session.started_at(), session.id()))
+}
+
+/**
+ * `sessions_page` lists every session once, newest first by start time
+ * (UTC, ignoring offsets), then by ID, both descending; unfinished,
+ * deload and multi-entry sessions included; never more than `limit`.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn sessions_page_is_newest_first<S: Store>(store: &S) -> Result<(), EngineError> {
+    let sessions = history(&SeqIds::new());
+    /* Saved out of order, so insertion order can't pass for the right one. */
+    let mut shuffled = sessions.clone();
+    shuffled.rotate_left(2);
+    seed(store, &[bench(), squat()], &shuffled)?;
+    let headers: Vec<SessionHeader> = sessions.iter().map(SessionHeader::of).collect();
+    let first_two: Vec<SessionHeader> = headers.iter().take(2).copied().collect();
+    store.read(|tx| {
+        assert_eq!(tx.sessions_page(None, u16::MAX)?, headers);
+        assert_eq!(tx.sessions_page(None, 5)?, headers);
+        assert_eq!(tx.sessions_page(None, 2)?, first_two);
+        assert_eq!(tx.sessions_page(None, 0)?, []);
+        Ok(())
+    })
+}
+
+/**
+ * Paging resumes strictly after the cursor's position: chained pages cover
+ * every session exactly once, a cursor on one of two sessions with the
+ * same start time continues with the other (smaller ID), the cursor's
+ * offset is ignored, and a cursor that names no stored session still pages
+ * by position.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn sessions_page_is_keyed_by_position<S: Store>(store: &S) -> Result<(), EngineError> {
+    let sessions = history(&SeqIds::new());
+    seed(store, &[bench(), squat()], &sessions)?;
+    let [newest, tie_newer, tie_older, older, oldest] = &sessions;
+    let headers = |page: &[&Session]| -> Vec<SessionHeader> {
+        page.iter().map(|s| SessionHeader::of(s)).collect()
+    };
+    store.read(|tx| {
+        /* Chained pages of two cover everything once. */
+        assert_eq!(tx.sessions_page(None, 2)?, headers(&[newest, tie_newer]));
+        assert_eq!(
+            tx.sessions_page(after(tie_newer), 2)?,
+            headers(&[tie_older, older])
+        );
+        assert_eq!(tx.sessions_page(after(older), 2)?, headers(&[oldest]));
+        assert_eq!(tx.sessions_page(after(oldest), 2)?, []);
+
+        /* The tie: the next one is the same start time with the smaller ID. */
+        assert_eq!(tx.sessions_page(after(newest), 1)?, headers(&[tie_newer]));
+        assert_eq!(
+            tx.sessions_page(after(tie_newer), 1)?,
+            headers(&[tie_older])
+        );
+
+        /* The cursor's offset plays no part. */
+        let shifted = Some((local(5_000, -720), tie_newer.id()));
+        assert_eq!(tx.sessions_page(shifted, 1)?, headers(&[tie_older]));
+
+        /* A position between the tied pair that names no stored session. */
+        let between = Some((local(5_000, 0), session_id(25)));
+        assert!(tie_older.id() < session_id(25) && session_id(25) < tie_newer.id());
+        assert_eq!(
+            tx.sessions_page(between, 10)?,
+            headers(&[tie_older, older, oldest])
+        );
+
+        /* Cursors before everything and after everything. */
+        let before_all = Some((local(0, 0), session_id(0)));
+        assert_eq!(tx.sessions_page(before_all, 10)?, []);
+        let after_all = Some((local(i64::MAX, 0), session_id(0)));
+        assert_eq!(
+            tx.sessions_page(after_all, 10)?,
+            headers(&[newest, tie_newer, tie_older, older, oldest])
+        );
         Ok(())
     })
 }

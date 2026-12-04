@@ -118,6 +118,37 @@ pub trait ReadTx {
      * [`RepoError`] if the store fails or a stored row is invalid.
      */
     fn sessions_containing(&self, exercise: ExerciseId) -> Result<Vec<SessionHeader>, RepoError>;
+
+    /**
+     * Lists every exercise, in no particular order. Ordering them for a
+     * screen is the engine's job.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn exercises(&self) -> Result<Vec<Exercise>, RepoError>;
+
+    /**
+     * One page of sessions, newest first: ordered by `started_at` (UTC
+     * milliseconds), then by ID, both descending, the same order "last
+     * time" uses (DD-15 rule 3). Finished or not, deload or not.
+     *
+     * With `before`, the page starts strictly after that position in this
+     * order; the offset of its timestamp is ignored. Paging by position
+     * rather than by count (keyset pagination) keeps pages stable while new
+     * sessions are logged. At most `limit` headers are returned, so a
+     * `limit` of zero returns none.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn sessions_page(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionHeader>, RepoError>;
 }
 
 /** Writes, inside a [`Store::write`] transaction. */

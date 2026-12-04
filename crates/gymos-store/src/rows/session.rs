@@ -187,6 +187,62 @@ pub(crate) fn sessions_containing(
     Ok(headers)
 }
 
+/** The first page of history: the newest sessions. */
+const NEWEST_SESSIONS: &str = "SELECT id, started_utc_ms, started_offset_min, ended_utc_ms,
+           ended_offset_min, template_id, deload
+    FROM sessions
+    WHERE deleted = 0
+    ORDER BY started_utc_ms DESC, id DESC
+    LIMIT ?1";
+
+/**
+ * A later page: strictly after the cursor `(?1, ?2)` in newest-first
+ * order. The row-value comparison lets SQLite walk `sessions_by_start`
+ * backwards from the cursor instead of counting past earlier pages.
+ */
+const SESSIONS_BEFORE: &str = "SELECT id, started_utc_ms, started_offset_min, ended_utc_ms,
+           ended_offset_min, template_id, deload
+    FROM sessions
+    WHERE deleted = 0 AND (started_utc_ms, id) < (?1, ?2)
+    ORDER BY started_utc_ms DESC, id DESC
+    LIMIT ?3";
+
+/**
+ * One page of live sessions, newest first by start time (UTC) then ID
+ * (keyset pagination, T-6). The cursor's offset is ignored: only the UTC
+ * instant orders sessions. No business rule applies: unfinished and deload
+ * sessions are listed too.
+ */
+pub(crate) fn sessions_page(
+    conn: &Connection,
+    before: Option<(Timestamp, SessionId)>,
+    limit: u16,
+) -> Result<Vec<SessionHeader>, RepoError> {
+    let limit = i64::from(limit);
+    let mut headers = Vec::new();
+    match before {
+        None => {
+            let mut statement = conn.prepare_cached(NEWEST_SESSIONS).repo()?;
+            for raw in statement.query_map([limit], RawHeader::read).repo()? {
+                headers.push(raw.repo()?.into_header()?);
+            }
+        }
+        Some((at, id)) => {
+            let mut statement = conn.prepare_cached(SESSIONS_BEFORE).repo()?;
+            let rows = statement
+                .query_map(
+                    params![at.unix_millis(), blob(id.as_uuid()), limit],
+                    RawHeader::read,
+                )
+                .repo()?;
+            for raw in rows {
+                headers.push(raw.repo()?.into_header()?);
+            }
+        }
+    }
+    Ok(headers)
+}
+
 /** The columns a [`SessionHeader`] needs, before validation. */
 struct RawHeader {
     id: Vec<u8>,
@@ -256,5 +312,36 @@ impl Raw {
             import_format: row.get(10)?,
             importer_version: row.get(11)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::ToSql;
+
+    use super::*;
+    use crate::open;
+
+    /** SQLite's plan for `sql`, one step per line. */
+    fn plan(conn: &Connection, sql: &str, params: &[&dyn ToSql]) -> String {
+        let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let steps = statement
+            .query_map(params, |row| row.get::<_, String>(3))
+            .unwrap();
+        steps.map(Result::unwrap).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn history_pages_walk_the_start_index_without_sorting() {
+        let conn = open::memory().unwrap();
+        let cursor: &[&dyn ToSql] = &[&0_i64, &[0_u8; 16], &10_i64];
+        for (sql, params) in [
+            (NEWEST_SESSIONS, &[&10_i64 as &dyn ToSql][..]),
+            (SESSIONS_BEFORE, cursor),
+        ] {
+            let plan = plan(&conn, sql, params);
+            assert!(plan.contains("sessions_by_start"), "{plan}");
+            assert!(!plan.contains("TEMP B-TREE"), "a sort step: {plan}");
+        }
     }
 }

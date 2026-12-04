@@ -29,6 +29,12 @@ disallowed-methods = [
   { path = "std::env::var", reason = "configuration is resolved by the shell and passed in" },
   { path = "std::env::vars", reason = "configuration is resolved by the shell and passed in" },
   { path = "std::env::current_dir", reason = "paths are resolved by the shell and passed in" },
+  # The shell's real clock and ID adapters (T-5). These crates only exist in
+  # the shell's dependency tree, so `allow-invalid` keeps the kernel crates,
+  # where the paths don't resolve, from warning about them.
+  { path = "jiff::ZonedDateTime::now", reason = "inject a `Clock` port; only the shell's `SystemClock` reads it (T-5)", allow-invalid = true },
+  { path = "jiff::Timestamp::now", reason = "inject a `Clock` port; only the shell's `SystemClock` reads it (T-5)", allow-invalid = true },
+  { path = "uuid::Uuid::now_v7", reason = "inject an `IdGen` port; only the shell's `UuidV7` generates IDs (DD-03)", allow-invalid = true },
 ]
 
 # HashMap/HashSet iterate in random order. Verdict explanations, PR lists and
