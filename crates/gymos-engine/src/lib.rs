@@ -26,6 +26,7 @@
  *   exercises()                     -> Vec<Exercise>       one store.read
  *   session(session)                -> Session             one store.read
  *   sessions_before(cursor, limit)  -> Vec<SessionHeader>  one store.read
+ *   activities_before(kind, …)      -> Vec<Activity>       one store.read
  * ```
  */
 
@@ -38,7 +39,10 @@ mod ports;
 mod queries;
 
 pub use command::{Command, CommandId, CommandKind, CommandOutcome};
-pub use commands::{AddExercise, CreateExercise, FinishSession, LogSet, SetDeload, StartSession};
+pub use commands::{
+    AddExercise, CreateExercise, DeleteActivity, DeleteSession, DeleteSet, EditActivity, EditSet,
+    FinishSession, LogActivity, LogSet, RemoveExercise, SetDeload, StartSession, UpdateExercise,
+};
 pub use error::{DomainError, EngineError, Missing, RepoError};
 pub use gymos::GymOs;
 pub use ports::{Clock, IdGen, Ports, ReadTx, SessionHeader, Store, WriteTx};

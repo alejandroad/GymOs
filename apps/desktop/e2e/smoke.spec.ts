@@ -26,6 +26,7 @@ test("logs a session end to end", async ({ page }) => {
   await page.getByRole("button", { name: "Start session" }).click();
   await page.getByRole("button", { name: "Add exercise" }).click();
   const form = page.getByRole("form", { name: "Log a set of Bench Press" });
+  await form.getByLabel("Unit").selectOption("kg");
   for (const reps of ["8", "9", "7"]) {
     await form.getByLabel("Load").fill("100");
     await form.getByLabel("Reps").fill(reps);
@@ -55,4 +56,83 @@ test("logs a session end to end", async ({ page }) => {
   ]);
   expect(new Set(writes.map(([, id]) => id)).size).toBe(writes.length);
   expect(errors).toEqual([]);
+});
+
+test("fixes a wrong set, deletes another and finishes", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Exercises" }).click();
+  await page.getByLabel("Name").fill("Squat");
+  await page.getByRole("button", { name: "Create exercise" }).click();
+  await page.getByRole("button", { name: "Log a session" }).click();
+  await page.getByRole("button", { name: "Start session" }).click();
+  await page.getByRole("button", { name: "Add exercise" }).click();
+
+  const sets = page.getByRole("list", { name: "Sets of Squat" });
+  const form = page.getByRole("form", { name: "Log a set of Squat" });
+  await expect(form.getByLabel("Load")).toBeFocused();
+  await form.getByLabel("Load").fill("2250");
+  await form.getByLabel("Reps").fill("5");
+  await page.keyboard.press("Enter");
+  await expect(sets).toContainText("2250 lb × 5");
+
+  /* Fixed from the keyboard; the next set then starts from the right load. */
+  await page.getByRole("button", { name: "Edit set 1 of Squat" }).press("Enter");
+  const edit = page.getByRole("form", { name: "Edit set 1 of Squat" });
+  await edit.getByLabel("Load").fill("225");
+  await page.keyboard.press("Enter");
+  await expect(sets.getByText("225 lb × 5", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit set 1 of Squat" })).toBeFocused();
+  await expect(form.getByLabel("Load")).toHaveValue("225");
+
+  await form.getByLabel("Reps").fill("50");
+  await page.keyboard.press("Enter");
+  await expect(sets.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("button", { name: "Delete set 2 of Squat" }).click();
+  const question = page.getByRole("alertdialog", { name: "Delete set 2 of Squat, 225 lb × 50?" });
+  await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await question.getByRole("button", { name: "Delete" }).click();
+  await expect(sets.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Squat" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Finish session" }).click();
+  await expect(page.getByRole("heading", { name: "Did you progress?" })).toBeFocused();
+});
+
+test("logs a run from its distance and time alone", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Runs" }).click();
+  const form = page.getByRole("form", { name: "Log a run" });
+  await form.getByLabel("Distance", { exact: true }).fill("3.11");
+  await form.getByLabel("Time", { exact: true }).fill("25:00");
+  await page.keyboard.press("Enter");
+  const run = page.getByRole("list", { name: "Runs" }).getByRole("listitem");
+  await expect(run).toContainText("3.11 mi");
+  await expect(run).toContainText("25:00");
+  await expect(run).toContainText("8:03 /mi");
+  await page.getByLabel("Show in").selectOption("km");
+  await expect(run).toContainText("5:00 /km");
+});
+
+test("keeps keyboard focus in the question when a delete fails", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start session" }).click();
+  await page.getByLabel("Name").fill("Squat");
+  await page.getByRole("button", { name: "Create and add" }).click();
+  await page.evaluate(() => {
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string) => Promise<unknown> } })
+      .__TAURI_INTERNALS__;
+    tauri.invoke = () =>
+      new Promise((_resolve, reject) => {
+        setTimeout(() => {
+          reject({ code: "STORAGE_FAILED", message: "raw", field: null });
+        }, 100);
+      });
+  });
+  await page.getByRole("button", { name: "Remove Squat" }).click();
+  const question = page.getByRole("alertdialog");
+  await question.getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(question.getByRole("button", { name: "Try again" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Squat" })).toBeFocused();
 });

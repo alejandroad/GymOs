@@ -52,6 +52,11 @@ fn saving_a_session_replaces_it() -> Result<(), EngineError> {
 }
 
 #[test]
+fn deleting_a_session_removes_it_from_every_read() -> Result<(), EngineError> {
+    scenarios::deleting_a_session_removes_it_from_every_read(&FakeStore::new())
+}
+
+#[test]
 fn sessions_containing_lists_every_match() -> Result<(), EngineError> {
     scenarios::sessions_containing_lists_every_match(&FakeStore::new())
 }
@@ -74,6 +79,11 @@ fn sessions_page_is_newest_first() -> Result<(), EngineError> {
 #[test]
 fn sessions_page_is_keyed_by_position() -> Result<(), EngineError> {
     scenarios::sessions_page_is_keyed_by_position(&FakeStore::new())
+}
+
+#[test]
+fn activities_are_paged_by_kind_and_deleted() -> Result<(), EngineError> {
+    scenarios::activities_are_paged_by_kind_and_deleted(&FakeStore::new())
 }
 
 #[test]

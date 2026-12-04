@@ -1,11 +1,12 @@
 /*!
- * Upgrade tests (DD-04, S-10): the committed fixture for schema v1 opens,
- * migrates to the latest schema, and reads back exactly what v1 wrote.
+ * Upgrade tests (DD-04, S-10): the committed fixture of every schema
+ * version opens, migrates to the latest schema, and reads back exactly what
+ * that version wrote.
  *
- * `tests/fixtures/schema_v1.sqlite` was written by
- * `generate_schema_v1_fixture` below. Once v1 is released the fixture is
- * frozen: never regenerate it. Each new schema version adds its own
- * fixture and generator.
+ * `tests/fixtures/schema_v<n>.sqlite` was written by that version's
+ * generator below, while it was the latest. A released version's fixture is
+ * frozen: never regenerate it. Each new schema version adds its own fixture
+ * and generator.
  *
  * The check regenerates the same history in memory with the current code
  * and compares the two through the store API, so it keeps working as the
@@ -26,17 +27,21 @@ use std::sync::Arc;
 
 use gymos_domain::progression::{ProgressionScheme, RepRange};
 use gymos_domain::{
-    Distance, DurationSecs, Effort, ExerciseId, ImportFormat, LoggedSet, Note, Rir, Session,
-    SessionExercise, SessionExerciseId, SessionId, SetId, SetMetrics, SetType, Source, TemplateId,
-    TrackingMode, Uuid,
+    ActivityDetails, ActivityKind, Distance, DistanceUnit, DurationSecs, Effort, ElapsedTime,
+    ElevationGain, Energy, Environment, ExerciseId, HeartRate, ImportFormat, LoggedSet, Note,
+    PerceivedEffort, Rir, Session, SessionExercise, SessionExerciseId, SessionId, SetId,
+    SetMetrics, SetType, Source, TemplateId, TrackingMode, Uuid,
 };
-use gymos_engine::{CommandId, CommandOutcome, ReadTx, StartSession, Store, WriteTx};
-use gymos_store::{SqliteStore, StoreConfig};
+use gymos_engine::{
+    CommandId, CommandKind, CommandOutcome, DeleteActivity, DeleteSession, DeleteSet, EditActivity,
+    LogActivity, ReadTx, RemoveExercise, StartSession, Store, UpdateExercise, WriteTx,
+};
+use gymos_store::{OpenError, SqliteStore, StoreConfig};
 use gymos_testkit::{SessionPlan, SetBuilder, TestGym, at, kg, lb, name, reps, rpe, working};
-use support::{Shared, TempDb, memory_gym, user_version};
+use support::{LATEST, Shared, TempDb, memory_gym, user_version};
 
-fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/schema_v1.sqlite")
+fn fixture(version: i64) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/schema_v{version}.sqlite"))
 }
 
 /* ---- the v1 history ----------------------------------------------------- */
@@ -208,26 +213,139 @@ fn seed_notes<S: Store + Clone>(gym: &TestGym<S>, lifts: &[(ExerciseId, SetMetri
     session.id()
 }
 
-/* ---- the fixture -------------------------------------------------------- */
+/* ---- what v2 added ------------------------------------------------------ */
 
 /**
- * Writes the fixture. Does nothing unless `GYMOS_WRITE_V1_FIXTURE` is set,
- * so `cargo test -- --include-ignored` can't trip over it:
- * `GYMOS_WRITE_V1_FIXTURE=1 cargo test -p gymos-store --test upgrade -- --ignored`.
+ * The v1 history, then one of every correction, so v2's `applied_commands`
+ * holds every outcome kind and its tables hold tombstones.
  */
-#[test]
-#[ignore = "writes tests/fixtures/schema_v1.sqlite; run only to create the fixture before v1 is released"]
-fn generate_schema_v1_fixture() {
-    if std::env::var_os("GYMOS_WRITE_V1_FIXTURE").is_none() {
+fn seed_v2<S: Store + Clone>(gym: &TestGym<S>) -> History {
+    let history = seed(gym);
+    let bench = *history.exercises.first().unwrap();
+    let logged = gym.log_session(
+        &SessionPlan::new()
+            .exercise(bench, vec![working(kg(100, 0), 5); 3])
+            .exercise(bench, [working(kg(80, 0), 8)]),
+    );
+    let deleted = gym.log_session(&SessionPlan::new().exercise(bench, [working(kg(1, 0), 1)]));
+    let [entry, extra] = logged.entries.as_slice() else {
+        panic!("expected two entries");
+    };
+    let stored = gym.os().session(logged.session).unwrap();
+    let [first, second, _] = stored.entry(*entry).unwrap().sets() else {
+        panic!("expected three sets");
+    };
+    let corrected = working(lb(225, 0), 6).effort(rpe(17)).note("corrected");
+    let corrections: [CommandKind; 5] = [
+        corrected.edit(logged.session, *entry, first.id).into(),
+        DeleteSet {
+            session: logged.session,
+            entry: *entry,
+            set: second.id,
+        }
+        .into(),
+        RemoveExercise {
+            session: logged.session,
+            entry: *extra,
+        }
+        .into(),
+        DeleteSession {
+            session: deleted.session,
+        }
+        .into(),
+        UpdateExercise {
+            exercise: bench,
+            name: name("Paused Bench Press"),
+            scheme: None,
+        }
+        .into(),
+    ];
+    for correction in corrections {
+        gym.run(correction).unwrap();
+    }
+    let mut sessions = history.sessions;
+    sessions.push(logged.session);
+    History {
+        sessions,
+        ..history
+    }
+}
+
+/* ---- what v3 added ------------------------------------------------------ */
+
+/** The v2 history, then runs: logged, corrected and deleted. */
+fn seed_v3<S: Store + Clone>(gym: &TestGym<S>) -> History {
+    let history = seed_v2(gym);
+    let secs = |s| ElapsedTime::new(s).unwrap();
+    let details = ActivityDetails {
+        title: Some(name("Sunday long run")),
+        environment: Some(Environment::Outdoor),
+        linked_session: None,
+        moving: Some(secs(5_880)),
+        distance: Distance::from_hundredths(1_310, DistanceUnit::Miles).ok(),
+        elevation_gain: ElevationGain::from_metres(184).ok(),
+        average_heart_rate: HeartRate::from_bpm(151).ok(),
+        max_heart_rate: HeartRate::from_bpm(178).ok(),
+        energy: Energy::from_kcal(1_400).ok(),
+        effort: PerceivedEffort::new(7).ok(),
+        note: Note::new("negative split").ok(),
+    };
+    let log = |kind, details: &ActivityDetails| {
+        let outcome = gym.run(LogActivity {
+            kind,
+            started_at: None,
+            elapsed: secs(6_000),
+            details: details.clone(),
+            source: Source::Manual,
+        });
+        let Ok(CommandOutcome::ActivityLogged(id)) = outcome else {
+            panic!("expected ActivityLogged, got {outcome:?}");
+        };
+        id
+    };
+    log(ActivityKind::Run, &details);
+    let edited = log(ActivityKind::Run, &details);
+    let deleted = log(ActivityKind::Run, &details);
+    let summary = ActivityDetails {
+        linked_session: history.sessions.first().copied(),
+        ..ActivityDetails::default()
+    };
+    log(ActivityKind::StrengthTraining, &summary);
+    gym.run(EditActivity {
+        activity: edited,
+        started_at: at(1_767_000_000_000),
+        elapsed: secs(60),
+        details: ActivityDetails::default(),
+    })
+    .unwrap();
+    gym.run(DeleteActivity { activity: deleted }).unwrap();
+    history
+}
+
+/* ---- the fixtures ------------------------------------------------------- */
+
+/**
+ * Writes the fixture for `version`, which must be the latest schema. Does
+ * nothing unless `GYMOS_WRITE_V<version>_FIXTURE` is set, so
+ * `cargo test -- --include-ignored` can't trip over it:
+ * `GYMOS_WRITE_V3_FIXTURE=1 cargo test -p gymos-store --test upgrade -- --ignored`.
+ */
+fn generate(version: i64, seed: impl FnOnce(&TestGym<Shared>) -> History) {
+    if std::env::var_os(format!("GYMOS_WRITE_V{version}_FIXTURE")).is_none() {
         return;
     }
-    let path = fixture();
+    let path = fixture(version);
     assert!(
         !path.exists(),
-        "the fixture exists; delete it first only if v1 is not released yet"
+        "the fixture exists; delete it first only if v{version} is not released yet"
     );
     let store = SqliteStore::open(&StoreConfig::new(&path, "unused")).unwrap();
     seed(&TestGym::with_store(Shared(Arc::new(store))));
+    assert_eq!(
+        user_version(&path),
+        version,
+        "only the latest can be written"
+    );
     /* Fold the WAL into the main file so the fixture is one file. */
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -236,15 +354,39 @@ fn generate_schema_v1_fixture() {
 }
 
 #[test]
-fn the_fixture_is_schema_v1() {
-    assert_eq!(user_version(&fixture()), 1);
+#[ignore = "writes tests/fixtures/schema_v1.sqlite; only possible while v1 was the latest"]
+fn generate_schema_v1_fixture() {
+    generate(1, seed);
 }
 
 #[test]
-fn the_v1_fixture_migrates_and_reads_back_what_v1_wrote() {
-    /* Work on a copy: the committed fixture is never modified. */
+#[ignore = "writes tests/fixtures/schema_v2.sqlite; only possible while v2 was the latest"]
+fn generate_schema_v2_fixture() {
+    generate(2, seed_v2);
+}
+
+#[test]
+#[ignore = "writes tests/fixtures/schema_v3.sqlite; run only to create the fixture before v3 is released"]
+fn generate_schema_v3_fixture() {
+    generate(3, seed_v3);
+}
+
+#[test]
+fn each_fixture_is_its_own_schema_version() {
+    for version in 1..=LATEST {
+        assert_eq!(user_version(&fixture(version)), version);
+    }
+}
+
+/** A copy of a fixture to work on: the committed file is never modified. */
+fn copy_of(version: i64) -> TempDb {
     let db = TempDb::new();
-    std::fs::copy(fixture(), &db.path).unwrap();
+    std::fs::copy(fixture(version), &db.path).unwrap();
+    db
+}
+
+/** `db`, once opened by this build, holds exactly what `seed` writes today. */
+fn assert_reads_back(db: &TempDb, seed: impl FnOnce(&TestGym<Shared>) -> History) {
     let upgraded = TestGym::with_store(Shared(Arc::new(db.open())));
     let expected = memory_gym();
     let history = seed(&expected);
@@ -269,6 +411,12 @@ fn the_v1_fixture_migrates_and_reads_back_what_v1_wrote() {
             "{session}"
         );
     }
+    let page = |gym: &TestGym<Shared>| gym.os().sessions_before(None, u16::MAX).unwrap();
+    assert_eq!(page(&upgraded), page(&expected));
+    for kind in [ActivityKind::Run, ActivityKind::StrengthTraining] {
+        let logged = |gym: &TestGym<Shared>| gym.os().activities_before(kind, None, 100).unwrap();
+        assert_eq!(logged(&upgraded), logged(&expected), "{kind:?}");
+    }
     /* Every applied command replays to the same outcome. */
     let applied = support::count(&db.raw(), "applied_commands");
     assert!(applied > 40, "the history ran its commands: {applied}");
@@ -278,4 +426,67 @@ fn the_v1_fixture_migrates_and_reads_back_what_v1_wrote() {
             |gym: &TestGym<Shared>| gym.store().write(|tx| Ok(tx.begin_command(id)?)).unwrap();
         assert_eq!(outcome(&upgraded), outcome(&expected), "command {n}");
     }
+}
+
+#[test]
+fn the_v1_fixture_migrates_and_reads_back_what_v1_wrote() {
+    let db = copy_of(1);
+    assert_reads_back(&db, seed);
+    assert_eq!(user_version(&db.path), LATEST);
+    assert_eq!(
+        user_version(&db.config("test").backup_path()),
+        1,
+        "the backup is the database as v1 left it"
+    );
+}
+
+#[test]
+fn the_v2_fixture_reads_back_what_v2_wrote() {
+    assert_reads_back(&copy_of(2), seed_v2);
+}
+
+#[test]
+fn the_v3_fixture_reads_back_what_v3_wrote() {
+    assert_reads_back(&copy_of(3), seed_v3);
+}
+
+#[test]
+fn a_migration_that_fails_part_way_leaves_v1_intact_and_usable() {
+    let db = copy_of(1);
+    /* A row v1's own CHECK would refuse: v2 creates its new table, then
+     * fails copying this row into it. */
+    let raw = db.raw();
+    raw.pragma_update(None, "ignore_check_constraints", true)
+        .unwrap();
+    raw.execute(
+        "INSERT INTO applied_commands (id, outcome_kind) VALUES (x'00', 'deload_set')",
+        [],
+    )
+    .unwrap();
+    let before = support::count(&raw, "applied_commands");
+    drop(raw);
+
+    assert!(matches!(
+        SqliteStore::open(&db.config("first")).unwrap_err(),
+        OpenError::Migration(_)
+    ));
+    assert_eq!(user_version(&db.path), 1);
+    assert_eq!(user_version(&db.config("first").backup_path()), 1);
+    let raw = db.raw();
+    assert_eq!(support::count(&raw, "applied_commands"), before);
+    let leftovers: i64 = raw
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name LIKE 'applied_commands_v2%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(leftovers, 0, "the half-built table was rolled back");
+
+    /* Once the bad row is gone, the same file migrates and has everything. */
+    raw.execute("DELETE FROM applied_commands WHERE id = x'00'", [])
+        .unwrap();
+    drop(raw);
+    assert_reads_back(&db, seed);
+    assert_eq!(user_version(&db.path), LATEST);
 }

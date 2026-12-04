@@ -11,7 +11,7 @@
 use thiserror::Error;
 
 use crate::exercise::{Exercise, TrackingMode};
-use crate::ids::{ExerciseId, SessionExerciseId, SessionId, TemplateId};
+use crate::ids::{ExerciseId, SessionExerciseId, SessionId, SetId, TemplateId};
 use crate::provenance::Source;
 use crate::set::LoggedSet;
 use crate::text::{Name, Note};
@@ -75,15 +75,51 @@ impl SessionExercise {
      * different tracking mode than the exercise.
      */
     pub fn push_set(&mut self, set: LoggedSet) -> Result<(), SessionError> {
-        let found = set.metrics.mode();
-        if found != self.mode {
-            return Err(SessionError::ModeMismatch {
-                expected: self.mode,
-                found,
-            });
-        }
+        self.check_mode(&set)?;
         self.sets.push(set);
         Ok(())
+    }
+
+    /**
+     * Replaces the set that has the same ID as `set`, keeping its position,
+     * and returns the old one. `None` if this entry has no such set; nothing
+     * is added then.
+     *
+     * # Errors
+     *
+     * [`SessionError::ModeMismatch`] if the new measurements belong to a
+     * different tracking mode than the exercise. The set is left unchanged.
+     */
+    pub fn replace_set(&mut self, set: LoggedSet) -> Result<Option<LoggedSet>, SessionError> {
+        let Some(index) = self.sets.iter().position(|s| s.id == set.id) else {
+            return Ok(None);
+        };
+        self.check_mode(&set)?;
+        Ok(self
+            .sets
+            .get_mut(index)
+            .map(|stored| core::mem::replace(stored, set)))
+    }
+
+    /**
+     * Removes a set and returns it, or `None` if this entry has no such
+     * set. The sets after it move up one place.
+     */
+    pub fn remove_set(&mut self, id: SetId) -> Option<LoggedSet> {
+        let index = self.sets.iter().position(|s| s.id == id)?;
+        Some(self.sets.remove(index))
+    }
+
+    /** Every set here is measured in the exercise's tracking mode. */
+    fn check_mode(&self, set: &LoggedSet) -> Result<(), SessionError> {
+        let found = set.metrics.mode();
+        if found == self.mode {
+            return Ok(());
+        }
+        Err(SessionError::ModeMismatch {
+            expected: self.mode,
+            found,
+        })
     }
 
     /** Stable identity of this entry. */
@@ -183,6 +219,15 @@ impl Session {
         }
         self.exercises.push(exercise);
         Ok(())
+    }
+
+    /**
+     * Removes an entry with its sets and returns it, or `None` if this
+     * session has no such entry.
+     */
+    pub fn remove_exercise(&mut self, id: SessionExerciseId) -> Option<SessionExercise> {
+        let index = self.exercises.iter().position(|entry| entry.id() == id)?;
+        Some(self.exercises.remove(index))
     }
 
     /** The entry with this ID, if it is in this session. */
@@ -286,7 +331,6 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::ids::SetId;
     use crate::set::{SetMetrics, SetType};
     use crate::time::UtcOffset;
     use crate::units::{DurationSecs, Load, Reps, WeightUnit};
@@ -454,5 +498,88 @@ mod tests {
             Err(SessionError::DuplicateEntry(entry_id(10)))
         );
         assert_eq!(session.exercises().len(), 1);
+    }
+
+    fn bench_set(id: u128, reps: u16) -> LoggedSet {
+        LoggedSet {
+            id: SetId::from_uuid(Uuid::from_u128(id)),
+            ..set(SetMetrics::WeightReps {
+                load: Load::new(10_000, WeightUnit::Kilograms).unwrap(),
+                reps: Reps::new(reps).unwrap(),
+            })
+        }
+    }
+
+    /** An entry with sets 1, 2 and 3, of 8, 9 and 7 reps. */
+    fn three_sets() -> SessionExercise {
+        let mut entry = SessionExercise::new(entry_id(10), &bench());
+        for (id, reps) in [(1, 8), (2, 9), (3, 7)] {
+            entry.push_set(bench_set(id, reps)).unwrap();
+        }
+        entry
+    }
+
+    #[test]
+    fn replacing_a_set_keeps_its_place_and_returns_the_old_one() {
+        let mut entry = three_sets();
+        let old = entry.replace_set(bench_set(2, 5)).unwrap();
+        assert_eq!(old, Some(bench_set(2, 9)));
+        assert_eq!(
+            entry.sets(),
+            [bench_set(1, 8), bench_set(2, 5), bench_set(3, 7)]
+        );
+    }
+
+    #[test]
+    fn replacing_a_set_that_is_not_here_adds_nothing() {
+        let mut entry = three_sets();
+        assert_eq!(entry.replace_set(bench_set(404, 5)), Ok(None));
+        assert_eq!(entry, three_sets());
+    }
+
+    #[test]
+    fn a_replacement_must_match_the_mode() {
+        let mut entry = three_sets();
+        let plank = LoggedSet {
+            metrics: SetMetrics::Duration {
+                duration: DurationSecs::new(60).unwrap(),
+                load: None,
+            },
+            ..bench_set(2, 1)
+        };
+        assert_eq!(
+            entry.replace_set(plank),
+            Err(SessionError::ModeMismatch {
+                expected: TrackingMode::WeightReps,
+                found: TrackingMode::Duration,
+            })
+        );
+        assert_eq!(entry, three_sets());
+    }
+
+    #[test]
+    fn removing_a_set_keeps_the_order_of_the_rest() {
+        let mut entry = three_sets();
+        let id = SetId::from_uuid(Uuid::from_u128(2));
+        assert_eq!(entry.remove_set(id), Some(bench_set(2, 9)));
+        assert_eq!(entry.sets(), [bench_set(1, 8), bench_set(3, 7)]);
+        assert_eq!(entry.remove_set(id), None, "already gone");
+    }
+
+    #[test]
+    fn removing_an_entry_leaves_a_repeat_of_the_same_exercise() {
+        let mut session = Session::start(
+            SessionId::from_uuid(Uuid::from_u128(3)),
+            at(0),
+            Source::Manual,
+        );
+        session.add_exercise(three_sets()).unwrap();
+        session
+            .add_exercise(SessionExercise::new(entry_id(11), &bench()))
+            .unwrap();
+        assert_eq!(session.remove_exercise(entry_id(10)), Some(three_sets()));
+        assert_eq!(session.exercises().len(), 1);
+        assert_eq!(session.exercises()[0].id(), entry_id(11));
+        assert_eq!(session.remove_exercise(entry_id(10)), None);
     }
 }

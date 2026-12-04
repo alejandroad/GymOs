@@ -9,17 +9,24 @@
  *   write at most once and returns the first outcome again (DD-15, S-7).
  */
 import {
+  type BaselineDto,
   commands,
+  type ExerciseChangesDto,
   type ExerciseDto,
   type IpcError,
   type NewExerciseDto,
   type NewSessionDto,
   type NewSetDto,
+  type RunCursorDto,
+  type RunPageDto,
+  type RunValuesDto,
   type SessionCursorDto,
   type SessionDto,
+  type SessionHeaderDto,
   type SessionPageDto,
   type SessionVerdictsDto,
   type StartupStatusDto,
+  type TimestampDto,
 } from "./bindings";
 import { isErrorCode } from "./errors";
 
@@ -67,6 +74,19 @@ export const reads = {
     settle(() => commands.listSessions(cursor, limit)),
   sessionVerdicts: (session: string): Promise<Outcome<SessionVerdictsDto>> =>
     settle(() => commands.sessionVerdicts(session)),
+  lastTime: (session: string, entry: string): Promise<Outcome<BaselineDto | null>> =>
+    settle(() => commands.lastTime(session, entry)),
+  listRuns: (cursor: RunCursorDto | null, limit: number): Promise<Outcome<RunPageDto>> =>
+    settle(() => commands.listRuns(cursor, limit)),
+  /** The newest session, if it was never finished. */
+  unfinishedSession: async (): Promise<Outcome<SessionHeaderDto | null>> => {
+    const page = await settle(() => commands.listSessions(null, 1));
+    if (!page.ok) {
+      return page;
+    }
+    const newest = page.value.sessions[0];
+    return { ok: true, value: newest?.endedAt === null ? newest : null };
+  },
 };
 
 /** Writes: each takes the command ID of the action it belongs to. */
@@ -87,6 +107,32 @@ export const writes = {
     settle(() => commands.setDeload(commandId, session, deload)),
   finishSession: (commandId: string, session: string): Promise<Outcome<null>> =>
     settle(() => commands.finishSession(commandId, session)),
+  editSet: (
+    commandId: string,
+    session: string,
+    entry: string,
+    set: string,
+    values: NewSetDto,
+  ): Promise<Outcome<null>> => settle(() => commands.editSet(commandId, session, entry, set, values)),
+  deleteSet: (commandId: string, session: string, entry: string, set: string): Promise<Outcome<null>> =>
+    settle(() => commands.deleteSet(commandId, session, entry, set)),
+  removeExercise: (commandId: string, session: string, entry: string): Promise<Outcome<null>> =>
+    settle(() => commands.removeExercise(commandId, session, entry)),
+  deleteSession: (commandId: string, session: string): Promise<Outcome<null>> =>
+    settle(() => commands.deleteSession(commandId, session)),
+  updateExercise: (commandId: string, exercise: string, changes: ExerciseChangesDto): Promise<Outcome<null>> =>
+    settle(() => commands.updateExercise(commandId, exercise, changes)),
+  /** Without `startedAt`, the run just ended. */
+  logRun: (commandId: string, startedAt: TimestampDto | null, run: RunValuesDto): Promise<Outcome<string>> =>
+    settle(() => commands.logRun(commandId, startedAt, run)),
+  editRun: (
+    commandId: string,
+    run: string,
+    startedAt: TimestampDto,
+    values: RunValuesDto,
+  ): Promise<Outcome<null>> => settle(() => commands.editRun(commandId, run, startedAt, values)),
+  deleteRun: (commandId: string, run: string): Promise<Outcome<null>> =>
+    settle(() => commands.deleteRun(commandId, run)),
 };
 
 /**

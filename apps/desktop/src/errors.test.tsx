@@ -17,9 +17,14 @@ const RUST_CODES: ErrorCode[] = [
   "EXERCISE_NOT_FOUND",
   "SESSION_NOT_FOUND",
   "ENTRY_NOT_FOUND",
+  "SET_NOT_FOUND",
   "ENDS_BEFORE_START",
   "MODE_MISMATCH",
   "DUPLICATE_ENTRY",
+  "ACTIVITY_NOT_FOUND",
+  "MOVING_EXCEEDS_ELAPSED",
+  "MAX_HEART_RATE_BELOW_AVERAGE",
+  "DETAIL_NOT_ALLOWED",
   "DATA_INCONSISTENT",
   "DATA_CORRUPT",
   "STORAGE_FAILED",
@@ -50,6 +55,7 @@ describe("error messages", () => {
     expect(fieldLabel("set.metrics.load")).toBe("the load");
     expect(fieldLabel("set.effort.halfPoints")).toBe("the RPE");
     expect(fieldLabel("set.effort.reps")).toBe("the RIR");
+    expect(fieldLabel("values.effort.reps")).toBe("the RIR");
     expect(fieldLabel("exercise.scheme.maxReps")).toBe("the rep range");
     expect(fieldLabel("toString")).toBe("a value");
     expect(errorMessage(rustError("INVALID_INPUT", "exercise.name"))).toBe(

@@ -8,12 +8,21 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { NewSetDto } from "../bindings";
+import type { StartingLoad } from "../session/setDraft";
 import { installFakeBackend, rustError } from "../test/fakeBackend";
 import { LogSetForm } from "./LogSetForm";
 
 function renderForm() {
   const onLogged = vi.fn();
-  render(<LogSetForm session="session-1" entry="entry-1" exerciseName="Bench Press" onLogged={onLogged} />);
+  render(
+    <LogSetForm
+      session="session-1"
+      entry="entry-1"
+      exerciseName="Bench Press"
+      start={{ load: "", unit: "kg", previous: null }}
+      onLogged={onLogged}
+    />,
+  );
   return onLogged;
 }
 
@@ -141,5 +150,45 @@ describe("LogSetForm", () => {
     await logSet("heavy", "8");
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter the load as a number");
     expect(logSetHandler).not.toHaveBeenCalled();
+  });
+
+  describe("the load for the next set", () => {
+    const form = (start: StartingLoad) => (
+      <LogSetForm session="s" entry="e" exerciseName="Bench Press" start={start} onLogged={() => undefined} />
+    );
+    const previous = (id: string, load: string): StartingLoad => ({ load, unit: "lb", previous: `${id} ${load}` });
+
+    it("keeps the unit it was typed in when last time arrives in another", async () => {
+      installFakeBackend();
+      const user = userEvent.setup();
+      const { rerender } = render(form({ load: "", unit: "lb", previous: null }));
+      await user.type(screen.getByLabelText("Load"), "225");
+      rerender(form({ load: "100", unit: "kg", previous: null }));
+      expect(screen.getByLabelText("Load")).toHaveValue("225");
+      expect(screen.getByLabelText("Unit")).toHaveValue("lb");
+    });
+
+    it("survives a correction of the previous set", async () => {
+      installFakeBackend();
+      const user = userEvent.setup();
+      const { rerender } = render(form(previous("a", "1000")));
+      await user.clear(screen.getByLabelText("Load"));
+      await user.type(screen.getByLabelText("Load"), "120");
+      rerender(form(previous("a", "100")));
+      expect(screen.getByLabelText("Load")).toHaveValue("120");
+    });
+
+    it("follows the set just logged, including a later correction of it", async () => {
+      installFakeBackend({ logSet: () => "b" });
+      const { rerender } = render(form(previous("a", "100")));
+      await logSet("1050", "5");
+      await vi.waitFor(() => {
+        expect(screen.getByLabelText("Reps")).toHaveValue("");
+      });
+      expect(screen.getByLabelText("Load")).toHaveValue("1050");
+      rerender(form(previous("b", "1050")));
+      rerender(form(previous("b", "105")));
+      expect(screen.getByLabelText("Load")).toHaveValue("105");
+    });
   });
 });

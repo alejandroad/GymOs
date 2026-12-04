@@ -10,7 +10,7 @@ use super::time::TimestampDto;
 use super::units::TrackingModeDto;
 use super::{Invalid, session_id};
 
-/** The most history headers one page may ask for. */
+/** The most sessions or runs one page may ask for. */
 pub const MAX_PAGE: u16 = 200;
 
 /**
@@ -24,7 +24,7 @@ pub fn page_limit(raw: u32) -> Result<u16, Invalid> {
     u16::try_from(raw)
         .ok()
         .filter(|n| (1..=MAX_PAGE).contains(n))
-        .ok_or_else(|| Invalid::new("limit", format!("a page holds 1 to {MAX_PAGE} sessions")))
+        .ok_or_else(|| Invalid::new("limit", format!("a page holds 1 to {MAX_PAGE} items")))
 }
 
 /** A file format GymOs can import. */

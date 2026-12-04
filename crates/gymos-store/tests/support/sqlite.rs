@@ -47,6 +47,9 @@ impl Store for Shared {
     }
 }
 
+/** The schema version this build migrates to. A new migration changes it here. */
+pub(crate) const LATEST: i64 = 3;
+
 /** A fresh in-memory store. */
 pub(crate) fn memory() -> SqliteStore {
     SqliteStore::in_memory().unwrap()
@@ -110,16 +113,18 @@ pub(crate) fn count(conn: &rusqlite::Connection, table: &str) -> i64 {
         "session_entries" => "SELECT count(*) FROM session_entries",
         "sets" => "SELECT count(*) FROM sets",
         "applied_commands" => "SELECT count(*) FROM applied_commands",
+        "activities" => "SELECT count(*) FROM activities",
         other => panic!("unknown table {other}"),
     };
     conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
 /** Every table the schema defines. */
-pub(crate) const TABLES: [&str; 5] = [
+pub(crate) const TABLES: [&str; 6] = [
     "exercises",
     "sessions",
     "session_entries",
     "sets",
     "applied_commands",
+    "activities",
 ];

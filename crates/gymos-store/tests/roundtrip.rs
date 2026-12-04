@@ -12,7 +12,7 @@ mod support;
 use gymos_domain::{Exercise, Session};
 use gymos_engine::{EngineError, ReadTx, Store, WriteTx};
 use gymos_store::SqliteStore;
-use gymos_testkit::strategies::session_with_exercises;
+use gymos_testkit::strategies::{activity, session_with_exercises};
 use proptest::prelude::*;
 use support::memory;
 
@@ -69,5 +69,21 @@ proptest! {
         let (loaded_exercises, loaded) = load(&store, &exercises, &second);
         prop_assert_eq!(loaded_exercises, exercises);
         prop_assert_eq!(loaded, second);
+    }
+
+    /* Both have the same ID, so the second save replaces every column. */
+    #[test]
+    fn any_valid_activity_round_trips(
+        (exercises, session) in session_with_exercises(),
+        first in activity(),
+        second in activity(),
+    ) {
+        let store = memory();
+        save(&store, &exercises, &session);
+        for activity in [first, second] {
+            store.write(|tx| Ok(tx.save_activity(&activity)?)).unwrap();
+            let loaded = store.read(|tx| Ok(tx.activity(activity.id())?)).unwrap();
+            prop_assert_eq!(loaded, Some(activity));
+        }
     }
 }

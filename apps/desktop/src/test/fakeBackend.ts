@@ -9,6 +9,8 @@ import {
   type ExerciseDto,
   type IpcError,
   type MockCommandHandlers,
+  type RunDto,
+  type RunValuesDto,
   type SessionDto,
   type SessionVerdictsDto,
   type StartupStatusDto,
@@ -19,6 +21,7 @@ import { BENCH_ID, goldenAVerdicts } from "./fixtures";
 export interface FakeBackend {
   readonly exercises: ExerciseDto[];
   readonly sessions: Map<string, SessionDto>;
+  readonly runs: RunDto[];
   /** Every `[command, commandId]` a write received, in order. */
   readonly writes: [string, string][];
   verdicts: SessionVerdictsDto;
@@ -40,12 +43,31 @@ export function rustError(code: IpcError["code"], field: string | null = null): 
 }
 
 /**
+ * A run as Rust would return it. The texts are placeholders: the real ones
+ * are formatted and tested in Rust (`tests/runs.rs`).
+ */
+function storedRun(id: string, startedAt: RunDto["startedAt"], values: RunValuesDto): RunDto {
+  const { distance, ...rest } = values;
+  return {
+    ...rest,
+    id,
+    startedAt,
+    distance: distance && {
+      millimetres: distance.kind === "stored" ? distance.millimetres : distance.hundredths * 10_000,
+      km: { distance: "5", pace: "5:00" },
+      mi: { distance: "3.11", pace: "8:03" },
+    },
+  };
+}
+
+/**
  * Installs the fake. `overrides` replace single handlers, for failures.
  */
 export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {}): FakeBackend {
   const backend: FakeBackend = {
     exercises: [BENCH],
     sessions: new Map(),
+    runs: [],
     writes: [],
     verdicts: goldenAVerdicts(""),
     status: { state: "ready", database: "/tmp/gymos.db" },
@@ -61,6 +83,21 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
       throw rustError("SESSION_NOT_FOUND");
     }
     return found;
+  };
+
+  const entryOf = (id: string, entry: string) => {
+    const found = session(id).entries.find((e) => e.id === entry);
+    if (found === undefined) {
+      throw rustError("ENTRY_NOT_FOUND");
+    }
+    return found;
+  };
+  const setIndex = (id: string, entry: string, set: string): number => {
+    const index = entryOf(id, entry).sets.findIndex((s) => s.id === set);
+    if (index === -1) {
+      throw rustError("SET_NOT_FOUND");
+    }
+    return index;
   };
 
   /* Replies are cloned, as IPC's JSON would: the app never shares our objects. */
@@ -97,10 +134,7 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
     },
     logSet: ({ commandId, session: id, entry, set }) => {
       backend.writes.push(["log_set", commandId]);
-      const target = session(id).entries.find((e) => e.id === entry);
-      if (target === undefined) {
-        throw rustError("ENTRY_NOT_FOUND");
-      }
+      const target = entryOf(id, entry);
       const setId = nextId();
       target.sets.push({ id: setId, ...set });
       return setId;
@@ -127,6 +161,58 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
       next: null,
     }),
     sessionVerdicts: ({ session: id }) => ({ ...backend.verdicts, session: id }),
+    lastTime: () => null,
+    editSet: ({ commandId, session: id, entry, set, values }) => {
+      backend.writes.push(["edit_set", commandId]);
+      entryOf(id, entry).sets[setIndex(id, entry, set)] = { id: set, ...values };
+      return null;
+    },
+    deleteSet: ({ commandId, session: id, entry, set }) => {
+      backend.writes.push(["delete_set", commandId]);
+      entryOf(id, entry).sets.splice(setIndex(id, entry, set), 1);
+      return null;
+    },
+    removeExercise: ({ commandId, session: id, entry }) => {
+      backend.writes.push(["remove_exercise", commandId]);
+      const target = session(id);
+      target.entries = target.entries.filter((e) => e !== entryOf(id, entry));
+      return null;
+    },
+    deleteSession: ({ commandId, session: id }) => {
+      backend.writes.push(["delete_session", commandId]);
+      backend.sessions.delete(session(id).id);
+      return null;
+    },
+    updateExercise: ({ commandId, exercise, changes }) => {
+      backend.writes.push(["update_exercise", commandId]);
+      const target = backend.exercises.find((e) => e.id === exercise);
+      if (target === undefined) {
+        throw rustError("EXERCISE_NOT_FOUND");
+      }
+      Object.assign(target, changes);
+      return null;
+    },
+    listRuns: () => ({ runs: structuredClone(backend.runs), next: null }),
+    logRun: ({ commandId, startedAt, run }) => {
+      backend.writes.push(["log_run", commandId]);
+      const id = nextId();
+      backend.runs.unshift(storedRun(id, startedAt ?? AT, run));
+      return id;
+    },
+    editRun: ({ commandId, run, startedAt, values }) => {
+      backend.writes.push(["edit_run", commandId]);
+      const index = backend.runs.findIndex((r) => r.id === run);
+      backend.runs[index] = storedRun(run, startedAt, values);
+      return null;
+    },
+    deleteRun: ({ commandId, run }) => {
+      backend.writes.push(["delete_run", commandId]);
+      backend.runs.splice(
+        backend.runs.findIndex((r) => r.id === run),
+        1,
+      );
+      return null;
+    },
     ...overrides,
   });
   return backend;

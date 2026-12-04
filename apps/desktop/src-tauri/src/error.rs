@@ -12,8 +12,8 @@
  * given a code.
  */
 
-use gymos_domain::SessionError;
 use gymos_domain::progression::VerdictError;
+use gymos_domain::{ActivityError, SessionError};
 use gymos_engine::{DomainError, EngineError, Missing, RepoError};
 use gymos_store::OpenError;
 use serde::Serialize;
@@ -31,12 +31,22 @@ pub enum ErrorCode {
     SessionNotFound,
     /** The session exists but has no such entry. */
     EntryNotFound,
+    /** The entry exists but has no such set. */
+    SetNotFound,
     /** A session's end would be before its start. */
     EndsBeforeStart,
     /** A set's measurements don't fit the exercise's tracking mode. */
     ModeMismatch,
     /** An entry with this ID is already in the session. */
     DuplicateEntry,
+    /** The command named an activity that doesn't exist. */
+    ActivityNotFound,
+    /** An activity's moving time is longer than its total time. */
+    MovingExceedsElapsed,
+    /** An activity's maximum heart rate is below its average. */
+    MaxHeartRateBelowAverage,
+    /** A detail that this kind of activity doesn't record. */
+    DetailNotAllowed,
     /** Stored data doesn't fit together, so a verdict can't be computed. */
     DataInconsistent,
     /** Stored data can't be read back; the UI can offer a backup. */
@@ -53,14 +63,19 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /** Every code, in declaration order. */
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 18] = [
         Self::InvalidInput,
         Self::ExerciseNotFound,
         Self::SessionNotFound,
         Self::EntryNotFound,
+        Self::SetNotFound,
         Self::EndsBeforeStart,
         Self::ModeMismatch,
         Self::DuplicateEntry,
+        Self::ActivityNotFound,
+        Self::MovingExceedsElapsed,
+        Self::MaxHeartRateBelowAverage,
+        Self::DetailNotAllowed,
         Self::DataInconsistent,
         Self::DataCorrupt,
         Self::StorageFailed,
@@ -79,9 +94,14 @@ impl ErrorCode {
             Self::ExerciseNotFound => "That exercise doesn't exist.",
             Self::SessionNotFound => "That session doesn't exist.",
             Self::EntryNotFound => "That exercise isn't part of this session.",
+            Self::SetNotFound => "That set isn't part of this exercise.",
             Self::EndsBeforeStart => "A session can't end before it starts.",
             Self::ModeMismatch => "That set doesn't match how the exercise is tracked.",
             Self::DuplicateEntry => "That entry is already in this session.",
+            Self::ActivityNotFound => "That activity doesn't exist.",
+            Self::MovingExceedsElapsed => "Moving time can't exceed the total time.",
+            Self::MaxHeartRateBelowAverage => "The maximum heart rate can't be below the average.",
+            Self::DetailNotAllowed => "That detail doesn't fit this kind of activity.",
             Self::DataInconsistent => "Stored data doesn't fit together.",
             Self::DataCorrupt => "Some stored data is damaged and can't be read.",
             Self::StorageFailed => "Reading or saving data failed.",
@@ -140,6 +160,13 @@ pub const fn engine_code(error: &EngineError) -> ErrorCode {
             SessionError::ModeMismatch { .. } => ErrorCode::ModeMismatch,
             SessionError::DuplicateEntry(_) => ErrorCode::DuplicateEntry,
         },
+        EngineError::Domain(DomainError::Activity(activity)) => match activity {
+            ActivityError::MovingExceedsElapsed => ErrorCode::MovingExceedsElapsed,
+            ActivityError::MaxHeartRateBelowAverage => ErrorCode::MaxHeartRateBelowAverage,
+            ActivityError::DistanceNotTracked(_) | ActivityError::SessionLinkNotAllowed(_) => {
+                ErrorCode::DetailNotAllowed
+            }
+        },
         /* The engine never pairs different exercises, and a mode can't
          * change once sets exist (D-4), so these mean stored data is
          * inconsistent. An unsupported mode never reaches here: its entry
@@ -154,6 +181,8 @@ pub const fn engine_code(error: &EngineError) -> ErrorCode {
         EngineError::NotFound(Missing::Exercise(_)) => ErrorCode::ExerciseNotFound,
         EngineError::NotFound(Missing::Session(_)) => ErrorCode::SessionNotFound,
         EngineError::NotFound(Missing::Entry { .. }) => ErrorCode::EntryNotFound,
+        EngineError::NotFound(Missing::Set { .. }) => ErrorCode::SetNotFound,
+        EngineError::NotFound(Missing::Activity(_)) => ErrorCode::ActivityNotFound,
     }
 }
 
@@ -197,7 +226,8 @@ pub(crate) fn report(command: &str, error: &EngineError) -> IpcError {
         EngineError::Repo(_) | EngineError::Domain(DomainError::Verdict(_)) => {
             log::error!("{command}: {:?}: {error}", mapped.code);
         }
-        EngineError::Domain(DomainError::Session(_)) | EngineError::NotFound(_) => {
+        EngineError::Domain(DomainError::Session(_) | DomainError::Activity(_))
+        | EngineError::NotFound(_) => {
             log::info!("{command}: {:?}: {error}", mapped.code);
         }
     }

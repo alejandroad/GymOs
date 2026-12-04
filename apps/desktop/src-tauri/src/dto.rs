@@ -25,6 +25,7 @@
 
 mod exercise;
 mod ids;
+mod run;
 mod session;
 mod sets;
 mod time;
@@ -33,8 +34,12 @@ mod verdict;
 
 use core::fmt;
 
-pub use exercise::{ExerciseDto, NewExerciseDto, SchemeDto};
-pub use ids::{command_id, entry_id, exercise_id, session_id};
+pub use exercise::{ExerciseChanges, ExerciseChangesDto, ExerciseDto, NewExerciseDto, SchemeDto};
+pub use ids::{activity_id, command_id, entry_id, exercise_id, session_id, set_id};
+pub use run::{
+    DistanceInputDto, DistanceTextDto, DistanceUnitDto, EnvironmentDto, RunCursorDto,
+    RunDistanceDto, RunDto, RunPageDto, RunValues, RunValuesDto,
+};
 pub use session::{
     ImportFormatDto, MAX_PAGE, NewSessionDto, SessionCursorDto, SessionDto, SessionEntryDto,
     SessionHeaderDto, SessionPageDto, SourceDto, page_limit,

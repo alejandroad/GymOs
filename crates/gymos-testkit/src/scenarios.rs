@@ -13,15 +13,18 @@
 
 use gymos_domain::progression::{ProgressionScheme, RepRange};
 use gymos_domain::{
-    Distance, DurationSecs, Effort, Exercise, ExerciseId, ImportFormat, Note, Rir, Session,
-    SessionExercise, SessionExerciseId, SessionId, SetId, SetMetrics, SetType, Source, TemplateId,
-    Timestamp, TrackingMode, UtcOffset, Uuid,
+    ActivityId, ActivityKind, Distance, DurationSecs, Effort, Exercise, ExerciseId, ImportFormat,
+    Note, Rir, Session, SessionExercise, SessionExerciseId, SessionId, SetId, SetMetrics, SetType,
+    Source, TemplateId, Timestamp, TrackingMode, UtcOffset, Uuid,
 };
 use gymos_engine::{
-    CommandId, CommandOutcome, EngineError, IdGen, Missing, ReadTx, SessionHeader, Store, WriteTx,
+    CommandId, CommandOutcome, EngineError, IdGen, Missing, ReadTx, RepoError, SessionHeader,
+    Store, WriteTx,
 };
 
-use crate::builders::{SessionBuilder, SetBuilder, at, exercise, kg, lb, name, reps, rpe, working};
+use crate::builders::{
+    SessionBuilder, SetBuilder, activity, at, exercise, kg, lb, name, reps, rpe, working,
+};
 use crate::seq_ids::SeqIds;
 
 fn bench() -> Exercise {
@@ -98,11 +101,13 @@ pub fn run_all<S: Store>(make: impl Fn() -> S) -> Result<(), EngineError> {
     a_command_is_applied_once(&make())?;
     every_outcome_round_trips(&make())?;
     saving_a_session_replaces_it(&make())?;
+    deleting_a_session_removes_it_from_every_read(&make())?;
     sessions_containing_lists_every_match(&make())?;
     an_empty_store_lists_nothing(&make())?;
     exercises_lists_every_exercise_once(&make())?;
     sessions_page_is_newest_first(&make())?;
     sessions_page_is_keyed_by_position(&make())?;
+    activities_are_paged_by_kind_and_deleted(&make())?;
     Ok(())
 }
 
@@ -449,6 +454,14 @@ pub fn every_outcome_round_trips<S: Store>(store: &S) -> Result<(), EngineError>
         CommandOutcome::SetLogged(SetId::from_uuid(Uuid::from_u128(0x5E7))),
         CommandOutcome::SessionFinished,
         CommandOutcome::DeloadSet,
+        CommandOutcome::SetEdited,
+        CommandOutcome::SetDeleted,
+        CommandOutcome::ExerciseRemoved,
+        CommandOutcome::SessionDeleted,
+        CommandOutcome::ExerciseUpdated,
+        CommandOutcome::ActivityLogged(ActivityId::from_uuid(Uuid::from_u128(0xAC))),
+        CommandOutcome::ActivityEdited,
+        CommandOutcome::ActivityDeleted,
     ];
     store.write(|tx| {
         for (n, outcome) in (1..).zip(outcomes) {
@@ -492,6 +505,55 @@ pub fn saving_a_session_replaces_it<S: Store>(store: &S) -> Result<(), EngineErr
     store.read(|tx| {
         assert_eq!(tx.session(session_id(1))?, Some(second.clone()));
         assert_eq!(tx.sessions_containing(squat().id)?, []);
+        Ok(())
+    })
+}
+
+/**
+ * A deleted session is missing from every read, and only that session is.
+ * Deleting one that isn't stored changes nothing, and a deletion in a failed
+ * write is rolled back.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn deleting_a_session_removes_it_from_every_read<S: Store>(
+    store: &S,
+) -> Result<(), EngineError> {
+    let ids = SeqIds::new();
+    let gone = bench_session(&ids);
+    let kept = SessionBuilder::new(session_id(2), at(10_000))
+        .entry(entry_id(2), &bench(), [working(kg(90, 0), 5)])
+        .build(&ids);
+    seed(store, &[bench()], &[gone.clone(), kept.clone()])?;
+
+    let failed = store.write(|tx| -> Result<(), EngineError> {
+        tx.delete_session(gone.id())?;
+        assert_eq!(tx.session(gone.id())?, None, "a write sees its own changes");
+        Err(RepoError::Backend("the write fails".to_owned()).into())
+    });
+    assert!(failed.is_err());
+    store.read(|tx| {
+        assert_eq!(tx.session(gone.id())?, Some(gone.clone()), "rolled back");
+        Ok(())
+    })?;
+
+    store.write(|tx| {
+        tx.delete_session(gone.id())?;
+        tx.delete_session(gone.id())?;
+        Ok(tx.delete_session(session_id(404))?)
+    })?;
+    store.read(|tx| {
+        let left = [SessionHeader::of(&kept)];
+        assert_eq!(tx.session(gone.id())?, None);
+        assert_eq!(tx.sessions_containing(bench().id)?, left);
+        assert_eq!(tx.sessions_page(None, 10)?, left);
+        assert_eq!(tx.session(kept.id())?, Some(kept.clone()));
         Ok(())
     })
 }
@@ -753,6 +815,63 @@ pub fn sessions_page_is_keyed_by_position<S: Store>(store: &S) -> Result<(), Eng
         assert_eq!(
             tx.sessions_page(after_all, 10)?,
             headers(&[newest, tie_newer, tie_older, older, oldest])
+        );
+        Ok(())
+    })
+}
+
+/**
+ * Activities page newest first within their kind, with ties broken by ID,
+ * strictly after the cursor. A deleted one is missing from every read.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn activities_are_paged_by_kind_and_deleted<S: Store>(store: &S) -> Result<(), EngineError> {
+    let activity =
+        |n, kind, started| activity(ActivityId::from_uuid(Uuid::from_u128(n)), kind, at(started));
+    let run = |n, started| activity(n, ActivityKind::Run, started);
+    let (old, tie, tied, new) = (run(4, 1_000), run(1, 2_000), run(2, 2_000), run(3, 3_000));
+    let ride = activity(9, ActivityKind::Ride, 2_000);
+    store.write(|tx| {
+        for a in [&tied, &new, &ride, &old, &tie] {
+            tx.save_activity(a)?;
+        }
+        Ok(())
+    })?;
+    store.read(|tx| {
+        let page = |before, limit| tx.activities_page(ActivityKind::Run, before, limit);
+        assert_eq!(
+            page(None, 10)?,
+            [new.clone(), tied.clone(), tie.clone(), old.clone()]
+        );
+        let cursor = Some((tied.started_at(), tied.id()));
+        assert_eq!(page(cursor, 10)?, [tie.clone(), old.clone()]);
+        assert_eq!(page(cursor, 1)?, std::slice::from_ref(&tie));
+        assert_eq!(page(None, 0)?, []);
+        assert_eq!(tx.activity(ride.id())?, Some(ride.clone()));
+        Ok(())
+    })?;
+    store.write(|tx| {
+        tx.delete_activity(tied.id())?;
+        tx.delete_activity(tied.id())?;
+        assert_eq!(
+            tx.activity(tied.id())?,
+            None,
+            "a write sees its own changes"
+        );
+        Ok(())
+    })?;
+    store.read(|tx| {
+        assert_eq!(tx.activity(tied.id())?, None);
+        assert_eq!(
+            tx.activities_page(ActivityKind::Run, None, 10)?,
+            [new, tie, old]
         );
         Ok(())
     })

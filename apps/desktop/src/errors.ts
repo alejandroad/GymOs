@@ -12,9 +12,14 @@ const MESSAGES = {
   EXERCISE_NOT_FOUND: "That exercise no longer exists.",
   SESSION_NOT_FOUND: "That session no longer exists.",
   ENTRY_NOT_FOUND: "That exercise isn't part of this session.",
+  SET_NOT_FOUND: "That set was already deleted.",
   ENDS_BEFORE_START: "A session can't end before it starts. Check your computer's clock.",
   MODE_MISMATCH: "That set doesn't match how this exercise is tracked.",
   DUPLICATE_ENTRY: "That exercise entry is already in this session.",
+  ACTIVITY_NOT_FOUND: "That run no longer exists.",
+  MOVING_EXCEEDS_ELAPSED: "The moving time can't be longer than the total time.",
+  MAX_HEART_RATE_BELOW_AVERAGE: "The maximum heart rate can't be lower than the average.",
+  DETAIL_NOT_ALLOWED: "That detail doesn't fit this kind of activity.",
   DATA_INCONSISTENT: "Some saved data doesn't fit together, so this can't be worked out.",
   DATA_CORRUPT: "Some saved data is damaged and can't be read. Restoring a backup may help.",
   STORAGE_FAILED: "Saving or reading your data failed. Try again.",
@@ -43,6 +48,13 @@ const FIELD_LABELS: ReadonlyMap<string, string> = new Map([
   ["halfPoints", "the RPE"],
   ["seconds", "the time"],
   ["millimetres", "the distance"],
+  ["distance", "the distance"],
+  ["movingSeconds", "the moving time"],
+  ["elevationMetres", "the elevation gain"],
+  ["averageHeartRate", "the average heart rate"],
+  ["maxHeartRate", "the maximum heart rate"],
+  ["energyKcal", "the calories"],
+  ["perceivedEffort", "the effort"],
   ["name", "the name"],
   ["title", "the title"],
   ["note", "the note"],
@@ -54,7 +66,7 @@ const FIELD_LABELS: ReadonlyMap<string, string> = new Map([
 
 /** The value an `INVALID_INPUT` points at, in words: `set.metrics.reps` is "the reps". */
 export function fieldLabel(field: string): string {
-  if (field === "set.effort.reps") {
+  if (field.endsWith("effort.reps")) {
     return "the RIR";
   }
   const last = field.split(".").at(-1) ?? field;

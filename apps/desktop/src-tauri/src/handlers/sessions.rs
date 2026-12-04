@@ -5,7 +5,7 @@ use gymos_engine::{
     AddExercise, CommandOutcome, FinishSession, GymOs, LogSet, Ports, SetDeload, StartSession,
 };
 
-use super::{execute, invalid, unexpected};
+use super::{execute, expect_done, invalid, unexpected};
 use crate::dto::{
     self, NewSessionDto, NewSet, NewSetDto, SessionCursorDto, SessionDto, SessionPageDto,
 };
@@ -28,14 +28,11 @@ pub fn start_session<P: Ports>(
     let id = dto::command_id(command_id).map_err(|e| invalid(COMMAND, &e))?;
     let start =
         StartSession::try_from(session).map_err(|e| invalid(COMMAND, &e.within("session")))?;
-    match execute(os, COMMAND, id, start)? {
-        CommandOutcome::SessionStarted(session) => Ok(session.to_string()),
-        outcome @ (CommandOutcome::ExerciseCreated(_)
-        | CommandOutcome::ExerciseAdded(_)
-        | CommandOutcome::SetLogged(_)
-        | CommandOutcome::SessionFinished
-        | CommandOutcome::DeloadSet) => Err(unexpected(COMMAND, outcome)),
-    }
+    let outcome = execute(os, COMMAND, id, start)?;
+    let CommandOutcome::SessionStarted(session) = outcome else {
+        return Err(unexpected(COMMAND, outcome));
+    };
+    Ok(session.to_string())
 }
 
 /**
@@ -63,14 +60,11 @@ pub fn add_exercise<P: Ports>(
         ))
     };
     let (id, add) = parse().map_err(|e| invalid(COMMAND, &e))?;
-    match execute(os, COMMAND, id, add)? {
-        CommandOutcome::ExerciseAdded(entry) => Ok(entry.to_string()),
-        outcome @ (CommandOutcome::ExerciseCreated(_)
-        | CommandOutcome::SessionStarted(_)
-        | CommandOutcome::SetLogged(_)
-        | CommandOutcome::SessionFinished
-        | CommandOutcome::DeloadSet) => Err(unexpected(COMMAND, outcome)),
-    }
+    let outcome = execute(os, COMMAND, id, add)?;
+    let CommandOutcome::ExerciseAdded(entry) = outcome else {
+        return Err(unexpected(COMMAND, outcome));
+    };
+    Ok(entry.to_string())
 }
 
 /**
@@ -111,14 +105,11 @@ pub fn log_set<P: Ports>(
         ))
     };
     let (id, log) = parse().map_err(|e| invalid(COMMAND, &e))?;
-    match execute(os, COMMAND, id, log)? {
-        CommandOutcome::SetLogged(set) => Ok(set.to_string()),
-        outcome @ (CommandOutcome::ExerciseCreated(_)
-        | CommandOutcome::SessionStarted(_)
-        | CommandOutcome::ExerciseAdded(_)
-        | CommandOutcome::SessionFinished
-        | CommandOutcome::DeloadSet) => Err(unexpected(COMMAND, outcome)),
-    }
+    let outcome = execute(os, COMMAND, id, log)?;
+    let CommandOutcome::SetLogged(set) = outcome else {
+        return Err(unexpected(COMMAND, outcome));
+    };
+    Ok(set.to_string())
 }
 
 /**
@@ -146,14 +137,11 @@ pub fn set_deload<P: Ports>(
         ))
     };
     let (id, mark) = parse().map_err(|e| invalid(COMMAND, &e))?;
-    match execute(os, COMMAND, id, mark)? {
-        CommandOutcome::DeloadSet => Ok(()),
-        outcome @ (CommandOutcome::ExerciseCreated(_)
-        | CommandOutcome::SessionStarted(_)
-        | CommandOutcome::ExerciseAdded(_)
-        | CommandOutcome::SetLogged(_)
-        | CommandOutcome::SessionFinished) => Err(unexpected(COMMAND, outcome)),
-    }
+    expect_done(
+        COMMAND,
+        execute(os, COMMAND, id, mark)?,
+        CommandOutcome::DeloadSet,
+    )
 }
 
 /**
@@ -182,14 +170,11 @@ pub fn finish_session<P: Ports>(
         ))
     };
     let (id, finish) = parse().map_err(|e| invalid(COMMAND, &e))?;
-    match execute(os, COMMAND, id, finish)? {
-        CommandOutcome::SessionFinished => Ok(()),
-        outcome @ (CommandOutcome::ExerciseCreated(_)
-        | CommandOutcome::SessionStarted(_)
-        | CommandOutcome::ExerciseAdded(_)
-        | CommandOutcome::SetLogged(_)
-        | CommandOutcome::DeloadSet) => Err(unexpected(COMMAND, outcome)),
-    }
+    expect_done(
+        COMMAND,
+        execute(os, COMMAND, id, finish)?,
+        CommandOutcome::SessionFinished,
+    )
 }
 
 /**

@@ -93,9 +93,48 @@ impl TryFrom<NewExerciseDto> for CreateExercise {
     type Error = Invalid;
 
     fn try_from(dto: NewExerciseDto) -> Result<Self, Invalid> {
+        let ExerciseChanges { name, scheme } = ExerciseChangesDto {
+            name: dto.name,
+            scheme: dto.scheme,
+        }
+        .try_into()?;
+        Ok(Self {
+            name,
+            mode: dto.mode.into(),
+            scheme,
+        })
+    }
+}
+
+/**
+ * Everything about an exercise that can be changed. Complete, not a patch:
+ * a scheme left out is removed. The tracking mode is not here, because
+ * logged sets depend on it (DD-15).
+ */
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExerciseChangesDto {
+    /** Its display name: 1–100 characters on one line. */
+    pub name: String,
+    /** How it progresses, or `null` for no scheme. */
+    pub scheme: Option<SchemeDto>,
+}
+
+/** The domain values of an [`ExerciseChangesDto`]. */
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExerciseChanges {
+    /** The display name. */
+    pub name: Name,
+    /** The progression scheme. */
+    pub scheme: Option<ProgressionScheme>,
+}
+
+impl TryFrom<ExerciseChangesDto> for ExerciseChanges {
+    type Error = Invalid;
+
+    fn try_from(dto: ExerciseChangesDto) -> Result<Self, Invalid> {
         Ok(Self {
             name: Name::new(&dto.name).map_err(|e| Invalid::new("name", e))?,
-            mode: dto.mode.into(),
             scheme: dto
                 .scheme
                 .map(ProgressionScheme::try_from)
