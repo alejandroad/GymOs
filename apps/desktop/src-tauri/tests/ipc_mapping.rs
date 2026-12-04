@@ -17,7 +17,10 @@ use std::path::PathBuf;
 
 use gymos_desktop::error::{ErrorCode, IpcError, engine_code, open_code};
 use gymos_domain::progression::VerdictError;
-use gymos_domain::{ExerciseId, SessionError, SessionExerciseId, SessionId, TrackingMode, Uuid};
+use gymos_domain::{
+    ActivityError, ActivityId, ActivityKind, ExerciseId, SessionError, SessionExerciseId,
+    SessionId, SetId, TrackingMode, Uuid,
+};
 use gymos_engine::{DomainError, EngineError, Missing, RepoError};
 use gymos_store::OpenError;
 
@@ -33,6 +36,7 @@ fn every_engine_error() -> Vec<EngineError> {
     let session = SessionId::from_uuid(id());
     let entry = SessionExerciseId::from_uuid(id());
     let exercise = ExerciseId::from_uuid(id());
+    let set = SetId::from_uuid(id());
     vec![
         SessionError::EndsBeforeStart.into(),
         SessionError::DuplicateEntry(entry).into(),
@@ -57,6 +61,12 @@ fn every_engine_error() -> Vec<EngineError> {
         EngineError::NotFound(Missing::Exercise(exercise)),
         EngineError::NotFound(Missing::Session(session)),
         EngineError::NotFound(Missing::Entry { session, entry }),
+        EngineError::NotFound(Missing::Set { entry, set }),
+        EngineError::NotFound(Missing::Activity(ActivityId::from_uuid(id()))),
+        ActivityError::MovingExceedsElapsed.into(),
+        ActivityError::MaxHeartRateBelowAverage.into(),
+        ActivityError::DistanceNotTracked(ActivityKind::Yoga).into(),
+        ActivityError::SessionLinkNotAllowed(ActivityKind::Run).into(),
     ]
 }
 
@@ -82,6 +92,17 @@ const fn expected(error: &EngineError) -> ErrorCode {
         EngineError::NotFound(Missing::Exercise(_)) => ErrorCode::ExerciseNotFound,
         EngineError::NotFound(Missing::Session(_)) => ErrorCode::SessionNotFound,
         EngineError::NotFound(Missing::Entry { .. }) => ErrorCode::EntryNotFound,
+        EngineError::NotFound(Missing::Set { .. }) => ErrorCode::SetNotFound,
+        EngineError::NotFound(Missing::Activity(_)) => ErrorCode::ActivityNotFound,
+        EngineError::Domain(DomainError::Activity(ActivityError::MovingExceedsElapsed)) => {
+            ErrorCode::MovingExceedsElapsed
+        }
+        EngineError::Domain(DomainError::Activity(ActivityError::MaxHeartRateBelowAverage)) => {
+            ErrorCode::MaxHeartRateBelowAverage
+        }
+        EngineError::Domain(DomainError::Activity(
+            ActivityError::DistanceNotTracked(_) | ActivityError::SessionLinkNotAllowed(_),
+        )) => ErrorCode::DetailNotAllowed,
     }
 }
 
@@ -134,7 +155,7 @@ fn every_engine_error_maps_to_its_code() {
     let errors = every_engine_error();
     assert_eq!(
         errors.len(),
-        11,
+        17,
         "one per variant, nested variants included"
     );
     for error in &errors {
@@ -176,9 +197,14 @@ fn the_code_list_is_stable_on_the_wire() {
             "EXERCISE_NOT_FOUND",
             "SESSION_NOT_FOUND",
             "ENTRY_NOT_FOUND",
+            "SET_NOT_FOUND",
             "ENDS_BEFORE_START",
             "MODE_MISMATCH",
             "DUPLICATE_ENTRY",
+            "ACTIVITY_NOT_FOUND",
+            "MOVING_EXCEEDS_ELAPSED",
+            "MAX_HEART_RATE_BELOW_AVERAGE",
+            "DETAIL_NOT_ALLOWED",
             "DATA_INCONSISTENT",
             "DATA_CORRUPT",
             "STORAGE_FAILED",

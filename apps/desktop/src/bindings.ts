@@ -30,6 +30,26 @@ export const commands = {
 	listSessions: (cursor: SessionCursorDto | null, limit: number, options?: InvokeOptions) => typedError<SessionPageDto, IpcError>(__TAURI_INVOKE("list_sessions", { cursor, limit }, options)),
 	/**  The verdicts of every entry of a session.  */
 	sessionVerdicts: (session: string, options?: InvokeOptions) => typedError<SessionVerdictsDto, IpcError>(__TAURI_INVOKE("session_verdicts", { session }, options)),
+	/**  Replaces a logged set with complete new values.  */
+	editSet: (commandId: string, session: string, entry: string, set: string, values: NewSetDto, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("edit_set", { commandId, session, entry, set, values }, options)),
+	/**  Deletes a logged set.  */
+	deleteSet: (commandId: string, session: string, entry: string, set: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("delete_set", { commandId, session, entry, set }, options)),
+	/**  Removes an exercise entry, with its sets, from a session.  */
+	removeExercise: (commandId: string, session: string, entry: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("remove_exercise", { commandId, session, entry }, options)),
+	/**  Deletes a session with everything logged in it.  */
+	deleteSession: (commandId: string, session: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("delete_session", { commandId, session }, options)),
+	/**  Replaces an exercise's name and scheme.  */
+	updateExercise: (commandId: string, exercise: string, changes: ExerciseChangesDto, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("update_exercise", { commandId, exercise, changes }, options)),
+	/**  What an entry is compared with, or `null` the first time.  */
+	lastTime: (session: string, entry: string, options?: InvokeOptions) => typedError<BaselineDto | null, IpcError>(__TAURI_INVOKE("last_time", { session, entry }, options)),
+	/**  Logs a run; returns its ID. Without `startedAt`, it just ended.  */
+	logRun: (commandId: string, startedAt: TimestampDto | null, run: RunValuesDto, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("log_run", { commandId, startedAt, run }, options)),
+	/**  Replaces a run with complete new values.  */
+	editRun: (commandId: string, run: string, startedAt: TimestampDto, values: RunValuesDto, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("edit_run", { commandId, run, startedAt, values }, options)),
+	/**  Deletes a run.  */
+	deleteRun: (commandId: string, run: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("delete_run", { commandId, run }, options)),
+	/**  A page of runs, newest first.  */
+	listRuns: (cursor: RunCursorDto | null, limit: number, options?: InvokeOptions) => typedError<RunPageDto, IpcError>(__TAURI_INVOKE("list_runs", { cursor, limit }, options)),
 };
 
 /* Types */
@@ -60,6 +80,39 @@ export type DirectionDto =
 "up" | 
 /**  Worse than last time.  */
 "down";
+
+/**  A distance from the UI.  */
+export type DistanceInputDto = 
+/**  As typed: 3.1 miles is `{ hundredths: 310, unit: "mi" }`.  */
+{ kind: "typed"; 
+/**  Hundredths of the unit.  */
+hundredths: number; 
+/**  The unit.  */
+unit: DistanceUnitDto } | 
+/**
+ * 
+ *      * A stored distance sent back untouched, so editing a run's note while
+ *      * viewing the other unit can't round its distance.
+ *      
+ */
+{ kind: "stored"; 
+/**  [`RunDistanceDto::millimetres`], unchanged.  */
+millimetres: number };
+
+/**  A distance and its average pace in one unit, as text.  */
+export type DistanceTextDto = {
+	/**  The distance, to two decimals: `"5"`, `"3.11"`.  */
+	distance: string,
+	/**  Time per unit, from the moving time if recorded: `"8:03"`.  */
+	pace: string,
+};
+
+/**  The unit a distance is typed or shown in.  */
+export type DistanceUnitDto = 
+/**  Kilometres.  */
+"km" | 
+/**  Miles.  */
+"mi";
 
 /**  RPE or RIR, tagged by scale.  */
 export type EffortDto = 
@@ -118,6 +171,13 @@ export type EntryVerdictDto = {
 	outcome: EntryOutcomeDto,
 };
 
+/**  Where a run took place.  */
+export type EnvironmentDto = 
+/**  A treadmill or an indoor track.  */
+"indoor" | 
+/**  Road, trail or track.  */
+"outdoor";
+
 /**  What went wrong, as a stable code the UI switches on.  */
 export type ErrorCode = 
 /**  A value the domain rejected; `field` names it.  */
@@ -128,12 +188,22 @@ export type ErrorCode =
 "SESSION_NOT_FOUND" | 
 /**  The session exists but has no such entry.  */
 "ENTRY_NOT_FOUND" | 
+/**  The entry exists but has no such set.  */
+"SET_NOT_FOUND" | 
 /**  A session's end would be before its start.  */
 "ENDS_BEFORE_START" | 
 /**  A set's measurements don't fit the exercise's tracking mode.  */
 "MODE_MISMATCH" | 
 /**  An entry with this ID is already in the session.  */
 "DUPLICATE_ENTRY" | 
+/**  The command named an activity that doesn't exist.  */
+"ACTIVITY_NOT_FOUND" | 
+/**  An activity's moving time is longer than its total time.  */
+"MOVING_EXCEEDS_ELAPSED" | 
+/**  An activity's maximum heart rate is below its average.  */
+"MAX_HEART_RATE_BELOW_AVERAGE" | 
+/**  A detail that this kind of activity doesn't record.  */
+"DETAIL_NOT_ALLOWED" | 
 /**  Stored data doesn't fit together, so a verdict can't be computed.  */
 "DATA_INCONSISTENT" | 
 /**  Stored data can't be read back; the UI can offer a backup.  */
@@ -146,6 +216,20 @@ export type ErrorCode =
 "STORE_UNAVAILABLE" | 
 /**  A bug: a command panicked or returned something unexpected.  */
 "INTERNAL";
+
+/**
+ * 
+ *  * Everything about an exercise that can be changed. Complete, not a patch:
+ *  * a scheme left out is removed. The tracking mode is not here, because
+ *  * logged sets depend on it (DD-15).
+ *  
+ */
+export type ExerciseChangesDto = {
+	/**  Its display name: 1–100 characters on one line.  */
+	name: string,
+	/**  How it progresses, or `null` for no scheme.  */
+	scheme: SchemeDto | null,
+};
 
 /**  An exercise in the catalog.  */
 export type ExerciseDto = {
@@ -236,7 +320,7 @@ export type NewSessionDto = {
 	title: string | null,
 };
 
-/**  A set to log.  */
+/**  A set's complete values, to log a new set or to correct one (C-3).  */
 export type NewSetDto = {
 	/**  The role the set played.  */
 	setType: SetTypeDto,
@@ -244,6 +328,93 @@ export type NewSetDto = {
 	metrics: SetMetricsDto,
 	/**  RPE or RIR, if recorded.  */
 	effort: EffortDto | null,
+	/**  A note, up to 2000 characters.  */
+	note: string | null,
+};
+
+/**  Where the next page of runs starts: the last run already shown.  */
+export type RunCursorDto = {
+	/**  The last shown run's start.  */
+	startedAt: TimestampDto,
+	/**  The last shown run's ID.  */
+	id: string,
+};
+
+/**  A run's distance, exactly and as shown.  */
+export type RunDistanceDto = {
+	/**  The stored value.  */
+	millimetres: number,
+	/**  In kilometres.  */
+	km: DistanceTextDto,
+	/**  In miles.  */
+	mi: DistanceTextDto,
+};
+
+/**  A logged run.  */
+export type RunDto = {
+	/**  The run's ID.  */
+	id: string,
+	/**  When it started.  */
+	startedAt: TimestampDto,
+	/**  Total time in seconds, including stops.  */
+	seconds: number,
+	/**  Distance and pace, if a distance was recorded.  */
+	distance: RunDistanceDto | null,
+	/**  Treadmill or outdoors.  */
+	environment: EnvironmentDto | null,
+	/**  How hard it felt, 1–10.  */
+	effort: number | null,
+	/**  Its title.  */
+	title: string | null,
+	/**  Time spent moving, in seconds.  */
+	movingSeconds: number | null,
+	/**  Total climb in metres.  */
+	elevationMetres: number | null,
+	/**  Average heart rate in beats per minute.  */
+	averageHeartRate: number | null,
+	/**  Maximum heart rate.  */
+	maxHeartRate: number | null,
+	/**  Energy in kilocalories.  */
+	energyKcal: number | null,
+	/**  A note.  */
+	note: string | null,
+};
+
+/**  One page of runs, newest first.  */
+export type RunPageDto = {
+	/**  The runs, newest first.  */
+	runs: RunDto[],
+	/**  The cursor for the next page, or `null` on the last one.  */
+	next: RunCursorDto | null,
+};
+
+/**
+ * 
+ *  * Everything recorded about a run except when it started, to log a new one
+ *  * or to correct one. Complete, not a patch: a value left out is cleared.
+ *  
+ */
+export type RunValuesDto = {
+	/**  Total time in seconds, including stops (1 s to 7 days).  */
+	seconds: number,
+	/**  Distance covered.  */
+	distance: DistanceInputDto | null,
+	/**  Treadmill or outdoors.  */
+	environment: EnvironmentDto | null,
+	/**  How hard it felt, 1–10.  */
+	effort: number | null,
+	/**  A title, 1–100 characters on one line.  */
+	title: string | null,
+	/**  Time spent moving, in seconds; at most `seconds`.  */
+	movingSeconds: number | null,
+	/**  Total climb in metres.  */
+	elevationMetres: number | null,
+	/**  Average heart rate in beats per minute.  */
+	averageHeartRate: number | null,
+	/**  Maximum heart rate, at least the average.  */
+	maxHeartRate: number | null,
+	/**  Energy in kilocalories.  */
+	energyKcal: number | null,
 	/**  A note, up to 2000 characters.  */
 	note: string | null,
 };
@@ -630,6 +801,16 @@ export type MockCommandHandlers = {
     getSession: (args: { session: string }) => SessionDto | Promise<SessionDto>,
     listSessions: (args: { cursor: SessionCursorDto | null; limit: number }) => SessionPageDto | Promise<SessionPageDto>,
     sessionVerdicts: (args: { session: string }) => SessionVerdictsDto | Promise<SessionVerdictsDto>,
+    editSet: (args: { commandId: string; session: string; entry: string; set: string; values: NewSetDto }) => null | Promise<null>,
+    deleteSet: (args: { commandId: string; session: string; entry: string; set: string }) => null | Promise<null>,
+    removeExercise: (args: { commandId: string; session: string; entry: string }) => null | Promise<null>,
+    deleteSession: (args: { commandId: string; session: string }) => null | Promise<null>,
+    updateExercise: (args: { commandId: string; exercise: string; changes: ExerciseChangesDto }) => null | Promise<null>,
+    lastTime: (args: { session: string; entry: string }) => BaselineDto | null | Promise<BaselineDto | null>,
+    logRun: (args: { commandId: string; startedAt: TimestampDto | null; run: RunValuesDto }) => string | Promise<string>,
+    editRun: (args: { commandId: string; run: string; startedAt: TimestampDto; values: RunValuesDto }) => null | Promise<null>,
+    deleteRun: (args: { commandId: string; run: string }) => null | Promise<null>,
+    listRuns: (args: { cursor: RunCursorDto | null; limit: number }) => RunPageDto | Promise<RunPageDto>,
 };
 
 /**
@@ -667,6 +848,16 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "get_session": return mockCommandHandler(mockHandlers.getSession, "get_session", args);
             case "list_sessions": return mockCommandHandler(mockHandlers.listSessions, "list_sessions", args);
             case "session_verdicts": return mockCommandHandler(mockHandlers.sessionVerdicts, "session_verdicts", args);
+            case "edit_set": return mockCommandHandler(mockHandlers.editSet, "edit_set", args);
+            case "delete_set": return mockCommandHandler(mockHandlers.deleteSet, "delete_set", args);
+            case "remove_exercise": return mockCommandHandler(mockHandlers.removeExercise, "remove_exercise", args);
+            case "delete_session": return mockCommandHandler(mockHandlers.deleteSession, "delete_session", args);
+            case "update_exercise": return mockCommandHandler(mockHandlers.updateExercise, "update_exercise", args);
+            case "last_time": return mockCommandHandler(mockHandlers.lastTime, "last_time", args);
+            case "log_run": return mockCommandHandler(mockHandlers.logRun, "log_run", args);
+            case "edit_run": return mockCommandHandler(mockHandlers.editRun, "edit_run", args);
+            case "delete_run": return mockCommandHandler(mockHandlers.deleteRun, "delete_run", args);
+            case "list_runs": return mockCommandHandler(mockHandlers.listRuns, "list_runs", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

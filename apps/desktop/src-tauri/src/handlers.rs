@@ -9,15 +9,19 @@
  * detail is still known, and only the stable code crosses to the UI.
  */
 
+mod corrections;
 mod exercises;
+mod runs;
 mod sessions;
 mod verdicts;
 
-pub use exercises::{create_exercise, list_exercises};
+pub use corrections::{delete_session, delete_set, edit_set, remove_exercise};
+pub use exercises::{create_exercise, list_exercises, update_exercise};
+pub use runs::{delete_run, edit_run, list_runs, log_run};
 pub use sessions::{
     add_exercise, finish_session, get_session, list_sessions, log_set, set_deload, start_session,
 };
-pub use verdicts::session_verdicts;
+pub use verdicts::{last_time, session_verdicts};
 
 use gymos_engine::{Command, CommandId, CommandKind, CommandOutcome, GymOs, Ports};
 
@@ -58,4 +62,17 @@ fn unexpected(command: &str, outcome: CommandOutcome) -> IpcError {
         "{command}: got {outcome:?}, the outcome of another command; was its command ID reused?"
     );
     IpcError::new(ErrorCode::Internal)
+}
+
+/** Checks the outcome of a command that returns no ID. */
+fn expect_done(
+    command: &str,
+    outcome: CommandOutcome,
+    expected: CommandOutcome,
+) -> Result<(), IpcError> {
+    if outcome == expected {
+        Ok(())
+    } else {
+        Err(unexpected(command, outcome))
+    }
 }

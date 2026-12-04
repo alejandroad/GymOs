@@ -10,7 +10,7 @@
  */
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gymos_domain::Timestamp;
 use gymos_engine::{Clock, GymOs, Ports};
@@ -38,7 +38,7 @@ pub type App = GymOs<Desktop>;
 pub const DATABASE_FILE: &str = "gymos.db";
 
 /** Whether the engine is available, decided once at startup (T-8). */
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Backend {
     /**
      * The database is open. Commands clone the `Arc` into their blocking
@@ -88,7 +88,8 @@ pub struct SchemaVersionsDto {
 /** The managed state: the backend and the status shown for it. */
 #[derive(Debug)]
 pub struct Startup {
-    backend: Backend,
+    /** Locked only to clone or replace it, never while a command runs. */
+    backend: Mutex<Backend>,
     status: StartupStatusDto,
 }
 
@@ -101,15 +102,33 @@ impl Startup {
      * The startup error, if the database couldn't be opened.
      */
     pub fn app(&self) -> Result<Arc<App>, IpcError> {
-        match &self.backend {
+        match &*self.lock() {
             Backend::Ready(app) => Ok(Arc::clone(app)),
             Backend::Unavailable(error) => Err(error.clone()),
         }
     }
 
     /** The backend startup produced. */
-    pub const fn backend(&self) -> &Backend {
-        &self.backend
+    pub fn backend(&self) -> Backend {
+        self.lock().clone()
+    }
+
+    /**
+     * Closes the database when the app exits: the process ends without
+     * dropping managed state, and only a closed connection makes SQLite
+     * fold its `-wal` file back into `gymos.db`. Without this, a copy of
+     * `gymos.db` alone would miss the latest workouts.
+     *
+     * A command still running keeps the database open until it finishes;
+     * its data is safe in the `-wal` file either way.
+     */
+    pub fn close(&self) {
+        *self.lock() = Backend::Unavailable(IpcError::new(ErrorCode::StoreUnavailable));
+    }
+
+    /** The backend is replaced whole, so a poisoned lock still holds a valid one. */
+    fn lock(&self) -> MutexGuard<'_, Backend> {
+        self.backend.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /** What the UI shows about startup. */
@@ -124,7 +143,7 @@ impl Startup {
     pub fn without_data_directory() -> Self {
         let error = IpcError::new(ErrorCode::StoreUnavailable);
         Self {
-            backend: Backend::Unavailable(error.clone()),
+            backend: Mutex::new(Backend::Unavailable(error.clone())),
             status: StartupStatusDto::Unavailable {
                 error,
                 database: None,
@@ -156,7 +175,7 @@ pub fn open(data_dir: &Path) -> Startup {
     let database = database_path(data_dir);
     let shown = |path: &Path| Some(path.display().to_string());
     let unavailable = |error: IpcError, schema| Startup {
-        backend: Backend::Unavailable(error.clone()),
+        backend: Mutex::new(Backend::Unavailable(error.clone())),
         status: StartupStatusDto::Unavailable {
             error,
             database: shown(&database),
@@ -178,7 +197,7 @@ pub fn open(data_dir: &Path) -> Startup {
         Ok(store) => {
             log::info!("startup: database ready at {}", database.display());
             Startup {
-                backend: Backend::Ready(Arc::new(App::new(store, clock, UuidV7))),
+                backend: Mutex::new(Backend::Ready(Arc::new(App::new(store, clock, UuidV7)))),
                 status: StartupStatusDto::Ready {
                     database: database.display().to_string(),
                 },

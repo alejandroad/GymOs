@@ -16,7 +16,7 @@ use gymos_domain::{SessionId, TrackingMode};
 use gymos_engine::{EngineError, ReadTx, RepoError, Store};
 use gymos_store::{OpenError, SqliteStore};
 use gymos_testkit::{SessionPlan, kg, working};
-use support::{TempDb, file_gym, user_version};
+use support::{LATEST, TempDb, file_gym, user_version};
 
 /* ---- fresh, reopened, newer ---------------------------------------------- */
 
@@ -24,7 +24,7 @@ use support::{TempDb, file_gym, user_version};
 fn a_fresh_file_gets_the_latest_schema_and_no_backup() {
     let db = TempDb::new();
     drop(db.open());
-    assert_eq!(user_version(&db.path), 1);
+    assert_eq!(user_version(&db.path), LATEST);
     assert!(
         !db.config("test").backup_path().exists(),
         "nothing to protect"
@@ -43,7 +43,7 @@ fn reopening_applies_nothing_and_keeps_the_data() {
     let before = std::fs::read(&db.path).unwrap();
 
     let reopened = SqliteStore::open(&db.config("second")).unwrap();
-    assert_eq!(user_version(&db.path), 1);
+    assert_eq!(user_version(&db.path), LATEST);
     assert!(!db.config("second").backup_path().exists());
     assert_eq!(std::fs::read(&db.path).unwrap(), before, "no migration ran");
     let stored = reopened.read(|tx| Ok(tx.session(session)?)).unwrap();
@@ -96,7 +96,7 @@ fn a_newer_schema_is_refused_and_the_file_is_untouched() {
         refused,
         OpenError::NewerSchema {
             found: 99,
-            supported: 1
+            supported: LATEST
         }
     );
     assert_eq!(std::fs::read(&db.path).unwrap(), before, "byte for byte");
@@ -151,7 +151,7 @@ fn a_newer_schema_left_in_the_wal_leaves_the_main_file_untouched() {
         SqliteStore::open(&db.config("test")).unwrap_err(),
         OpenError::NewerSchema {
             found: 99,
-            supported: 1
+            supported: LATEST
         }
     );
     assert_eq!(
@@ -191,7 +191,7 @@ fn a_pending_migration_on_a_database_with_data_is_backed_up_first() {
     let config = db.config("2026-11-19T07-30-00Z");
 
     drop(SqliteStore::open(&config).unwrap());
-    assert_eq!(user_version(&db.path), 1);
+    assert_eq!(user_version(&db.path), LATEST);
     let backup = config.backup_path();
     assert!(
         backup.ends_with("gymos.db.2026-11-19T07-30-00Z.bak"),

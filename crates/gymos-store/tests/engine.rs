@@ -57,6 +57,22 @@ stories!(
     a_replayed_command_never_changes_a_verdict,
     the_exercise_list_is_ordered_by_name,
     the_history_pages_newest_first_without_gaps,
+    a_deleted_session_is_gone_everywhere,
+    a_late_retry_never_revives_a_deleted_set,
+    a_set_is_only_found_in_its_own_entry,
+    an_edit_replaces_the_whole_set_in_place,
+    an_edit_to_another_mode_changes_nothing,
+    deleting_the_baseline_session_leaves_nothing_to_compare,
+    deleting_twice_replays_or_finds_nothing,
+    editing_a_set_below_last_time_regresses,
+    editing_a_set_to_last_times_reps_matches,
+    removing_the_baseline_entry_leaves_nothing_to_compare,
+    simultaneous_edits_never_mix,
+    updating_an_exercise_keeps_its_mode_and_history,
+    a_deleted_run_stays_deleted,
+    a_run_just_finished_started_its_elapsed_time_ago,
+    editing_a_run_replaces_its_values,
+    runs_are_listed_newest_first,
 );
 
 /* ---- rollback under a real transaction ---------------------------------- */

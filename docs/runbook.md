@@ -47,7 +47,11 @@ compiles (`TAURI_LINUX_PACKAGES` in `.github/workflows/ci.yml`).
 All from `apps/desktop`:
 
 ```sh
-# Development: Vite with hot reload, plus the Tauri window.
+# Development: Vite with hot reload, plus the Tauri window. Uses its own
+# data folder, so it never opens or migrates your real workouts.
+pnpm app:dev
+
+# The same on your REAL database. It is migrated if the schema changed.
 pnpm tauri dev
 
 # A debug build with the frontend embedded, as CI builds it on Windows and
@@ -55,6 +59,9 @@ pnpm tauri dev
 pnpm tauri build --debug --no-bundle
 ../../target/debug/gymos
 ```
+
+`pnpm app:dev` keeps its data and logs under `io.github.alejandroad.gymos.dev`
+instead of the folders below.
 
 Where the app keeps things (identifier `io.github.alejandroad.gymos`, T-4;
 never change it without a data-migration plan):
@@ -71,6 +78,27 @@ untouched, and the app shows why instead of starting (T-8).
 need the frontend built: dev-profile builds point the window at the Vite dev
 server (`devUrl`) and embed nothing. Only `pnpm tauri build` embeds
 `apps/desktop/dist`, and it runs `pnpm build` itself first.
+
+### Restore a backup
+
+Before an update changes the database's schema, GymOs copies the database to
+`gymos.db.<UTC time>.bak` next to it. An older GymOs refuses the updated
+database ("created by a newer version"), so going back to an older build also
+means going back to that copy. Anything logged after the update is only in
+the newer file, so keep it.
+
+1. Quit GymOs.
+2. In the database folder (table above), move `gymos.db`, `gymos.db-wal` and
+   `gymos.db-shm` (the last two may not exist) to another folder. A leftover
+   `-wal` file belongs to the old database and must not stay next to the
+   restored one.
+3. Copy the `.bak` file to `gymos.db`. Copy it rather than renaming it, so the
+   backup is still there.
+4. Start the GymOs version you want to use.
+
+Backups are never deleted automatically, and they are on the same disk as the
+database. To make one yourself, quit GymOs and copy the whole folder: after a
+crash, the newest workouts can still be in `gymos.db-wal`.
 
 ## Build
 

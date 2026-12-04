@@ -45,6 +45,7 @@ mod health;
 mod ids;
 mod measurement;
 mod metric;
+mod pace;
 mod profile;
 pub mod progression;
 mod provenance;
@@ -72,6 +73,7 @@ pub use ids::{
 };
 pub use measurement::{Measurement, MeasurementKind, MeasurementValue, body_weight_at};
 pub use metric::{Better, CustomMetric, CustomValue, MetricError};
+pub use pace::Pace;
 pub use profile::{
     BirthYear, DistanceUnit, Profile, ProfileError, ReferencePopulation, UnitPreferences,
 };

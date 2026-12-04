@@ -4,13 +4,14 @@
  * Each enum has one function per direction. Encoding is an exhaustive
  * `match`, so a new variant fails to compile until it has a code. Decoding
  * returns `None` for an unknown code, which the caller reports as corrupt.
- * Codes are part of the schema: never rename one, add new ones only with
- * a migration that extends the column's `CHECK`.
+ * Codes are part of the schema: never rename one. A new code needs a
+ * migration that extends the column's `CHECK`, except outcome kinds (since
+ * schema v2) and an activity's kind and environment, which have none.
  */
 
 use gymos_domain::{
-    Effort, ExerciseId, ImportFormat, Rir, Rpe, SessionExerciseId, SessionId, SetId, SetType,
-    Source, TrackingMode, Uuid, WeightUnit,
+    ActivityId, ActivityKind, Effort, Environment, ExerciseId, ImportFormat, Rir, Rpe,
+    SessionExerciseId, SessionId, SetId, SetType, Source, TrackingMode, Uuid, WeightUnit,
 };
 use gymos_engine::CommandOutcome;
 
@@ -106,6 +107,80 @@ pub(crate) fn import_format(code: &str) -> Option<ImportFormat> {
     })
 }
 
+/** An activity kind's code. */
+pub(crate) const fn activity_kind_code(kind: ActivityKind) -> &'static str {
+    match kind {
+        ActivityKind::Run => "run",
+        ActivityKind::Ride => "ride",
+        ActivityKind::Swim => "swim",
+        ActivityKind::Walk => "walk",
+        ActivityKind::Hike => "hike",
+        ActivityKind::Row => "row",
+        ActivityKind::Elliptical => "elliptical",
+        ActivityKind::StairStepper => "stair_stepper",
+        ActivityKind::Paddle => "paddle",
+        ActivityKind::Ski => "ski",
+        ActivityKind::Skate => "skate",
+        ActivityKind::StrengthTraining => "strength_training",
+        ActivityKind::Hiit => "hiit",
+        ActivityKind::Pilates => "pilates",
+        ActivityKind::Yoga => "yoga",
+        ActivityKind::Dance => "dance",
+        ActivityKind::Combat => "combat",
+        ActivityKind::Climbing => "climbing",
+        ActivityKind::TeamSport => "team_sport",
+        ActivityKind::RacketSport => "racket_sport",
+        ActivityKind::Golf => "golf",
+        ActivityKind::Other => "other",
+    }
+}
+
+/** The activity kind for a code. */
+pub(crate) fn activity_kind(code: &str) -> Option<ActivityKind> {
+    Some(match code {
+        "run" => ActivityKind::Run,
+        "ride" => ActivityKind::Ride,
+        "swim" => ActivityKind::Swim,
+        "walk" => ActivityKind::Walk,
+        "hike" => ActivityKind::Hike,
+        "row" => ActivityKind::Row,
+        "elliptical" => ActivityKind::Elliptical,
+        "stair_stepper" => ActivityKind::StairStepper,
+        "paddle" => ActivityKind::Paddle,
+        "ski" => ActivityKind::Ski,
+        "skate" => ActivityKind::Skate,
+        "strength_training" => ActivityKind::StrengthTraining,
+        "hiit" => ActivityKind::Hiit,
+        "pilates" => ActivityKind::Pilates,
+        "yoga" => ActivityKind::Yoga,
+        "dance" => ActivityKind::Dance,
+        "combat" => ActivityKind::Combat,
+        "climbing" => ActivityKind::Climbing,
+        "team_sport" => ActivityKind::TeamSport,
+        "racket_sport" => ActivityKind::RacketSport,
+        "golf" => ActivityKind::Golf,
+        "other" => ActivityKind::Other,
+        _ => return None,
+    })
+}
+
+/** An environment's code. */
+pub(crate) const fn environment_code(environment: Environment) -> &'static str {
+    match environment {
+        Environment::Indoor => "indoor",
+        Environment::Outdoor => "outdoor",
+    }
+}
+
+/** The environment for a code. */
+pub(crate) fn environment(code: &str) -> Option<Environment> {
+    Some(match code {
+        "indoor" => Environment::Indoor,
+        "outdoor" => Environment::Outdoor,
+        _ => return None,
+    })
+}
+
 /*
  * Enums that carry data are stored as a code plus columns for the data.
  * Their mappings live here too, so every stored code is in one file.
@@ -167,6 +242,14 @@ pub(crate) const fn outcome_code(outcome: CommandOutcome) -> (&'static str, Opti
         CommandOutcome::SetLogged(id) => ("set_logged", Some(id.as_uuid())),
         CommandOutcome::SessionFinished => ("session_finished", None),
         CommandOutcome::DeloadSet => ("deload_set", None),
+        CommandOutcome::SetEdited => ("set_edited", None),
+        CommandOutcome::SetDeleted => ("set_deleted", None),
+        CommandOutcome::ExerciseRemoved => ("exercise_removed", None),
+        CommandOutcome::SessionDeleted => ("session_deleted", None),
+        CommandOutcome::ExerciseUpdated => ("exercise_updated", None),
+        CommandOutcome::ActivityLogged(id) => ("activity_logged", Some(id.as_uuid())),
+        CommandOutcome::ActivityEdited => ("activity_edited", None),
+        CommandOutcome::ActivityDeleted => ("activity_deleted", None),
     }
 }
 
@@ -183,6 +266,14 @@ pub(crate) fn outcome(kind: &str, id: Option<Uuid>) -> Option<CommandOutcome> {
         ("set_logged", Some(id)) => CommandOutcome::SetLogged(SetId::from_uuid(id)),
         ("session_finished", None) => CommandOutcome::SessionFinished,
         ("deload_set", None) => CommandOutcome::DeloadSet,
+        ("set_edited", None) => CommandOutcome::SetEdited,
+        ("set_deleted", None) => CommandOutcome::SetDeleted,
+        ("exercise_removed", None) => CommandOutcome::ExerciseRemoved,
+        ("session_deleted", None) => CommandOutcome::SessionDeleted,
+        ("exercise_updated", None) => CommandOutcome::ExerciseUpdated,
+        ("activity_logged", Some(id)) => CommandOutcome::ActivityLogged(ActivityId::from_uuid(id)),
+        ("activity_edited", None) => CommandOutcome::ActivityEdited,
+        ("activity_deleted", None) => CommandOutcome::ActivityDeleted,
         _ => return None,
     })
 }
@@ -239,6 +330,14 @@ mod tests {
             CommandOutcome::SetLogged(SetId::from_uuid(id)),
             CommandOutcome::SessionFinished,
             CommandOutcome::DeloadSet,
+            CommandOutcome::SetEdited,
+            CommandOutcome::SetDeleted,
+            CommandOutcome::ExerciseRemoved,
+            CommandOutcome::SessionDeleted,
+            CommandOutcome::ExerciseUpdated,
+            CommandOutcome::ActivityLogged(ActivityId::from_uuid(id)),
+            CommandOutcome::ActivityEdited,
+            CommandOutcome::ActivityDeleted,
         ];
         for o in all {
             let (kind, id) = outcome_code(o);
@@ -269,6 +368,46 @@ mod tests {
             assert_eq!(mode(mode_code(m)), Some(m));
         }
         assert_eq!(mode("WeightReps"), None, "never a Debug string");
+    }
+
+    #[test]
+    fn every_activity_kind_round_trips() {
+        let all = [
+            ActivityKind::Run,
+            ActivityKind::Ride,
+            ActivityKind::Swim,
+            ActivityKind::Walk,
+            ActivityKind::Hike,
+            ActivityKind::Row,
+            ActivityKind::Elliptical,
+            ActivityKind::StairStepper,
+            ActivityKind::Paddle,
+            ActivityKind::Ski,
+            ActivityKind::Skate,
+            ActivityKind::StrengthTraining,
+            ActivityKind::Hiit,
+            ActivityKind::Pilates,
+            ActivityKind::Yoga,
+            ActivityKind::Dance,
+            ActivityKind::Combat,
+            ActivityKind::Climbing,
+            ActivityKind::TeamSport,
+            ActivityKind::RacketSport,
+            ActivityKind::Golf,
+            ActivityKind::Other,
+        ];
+        for k in all {
+            assert_eq!(activity_kind(activity_kind_code(k)), Some(k));
+        }
+        assert_eq!(activity_kind("parkour"), None);
+    }
+
+    #[test]
+    fn every_environment_round_trips() {
+        for e in [Environment::Indoor, Environment::Outdoor] {
+            assert_eq!(environment(environment_code(e)), Some(e));
+        }
+        assert_eq!(environment("moon"), None);
     }
 
     #[test]

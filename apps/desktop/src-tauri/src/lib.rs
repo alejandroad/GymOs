@@ -121,7 +121,17 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(context);
+        .build(context)
+        .map(|app| {
+            app.run(|handle, event| {
+                if let tauri::RunEvent::Exit = event
+                    && let Some(startup) = handle.try_state::<state::Startup>()
+                {
+                    startup.close();
+                    log::info!("exit: database closed");
+                }
+            });
+        });
     if let Err(error) = result {
         /* Tauri failed before the log plugin was installed, and a Windows
          * release build has no console, so leave a file behind too. */

@@ -20,6 +20,7 @@ describe("logging a session", () => {
     await user.click(await screen.findByRole("button", { name: "Add exercise" }));
     const form = await screen.findByRole("form", { name: "Log a set of Bench Press" });
     await user.type(within(form).getByLabelText("Load"), "100");
+    await user.selectOptions(within(form).getByLabelText("Unit"), "kg");
     await user.type(within(form).getByLabelText("Reps"), "9");
     await user.click(within(form).getByRole("button", { name: "Log set" }));
     expect(await screen.findByText("100 kg × 9")).toBeInTheDocument();

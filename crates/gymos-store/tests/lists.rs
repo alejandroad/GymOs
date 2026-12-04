@@ -1,10 +1,10 @@
 /*!
- * The list queries on SQLite (T-6), beyond the shared contract: rows
- * tombstoned by a future correction or by sync are never listed, and a
- * corrupt row fails the list instead of being skipped or passed through.
+ * The list queries on SQLite (T-6), beyond the shared contract: tombstoned
+ * rows are never listed, and a corrupt row fails the list instead of being
+ * skipped or passed through.
  *
- * Nothing in the engine tombstones an exercise or a session yet, so these
- * rows are set up with plain SQL.
+ * The rows are set up with plain SQL, because nothing in the engine
+ * tombstones an exercise yet.
  */
 
 #[path = "support/sqlite.rs"]

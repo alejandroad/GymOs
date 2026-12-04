@@ -1,9 +1,9 @@
-/*! The exercise catalog: list and create. */
+/*! The exercise catalog: list, create and update. */
 
-use gymos_engine::{CommandOutcome, CreateExercise, GymOs, Ports};
+use gymos_engine::{CommandOutcome, CreateExercise, GymOs, Ports, UpdateExercise};
 
-use super::{execute, invalid, unexpected};
-use crate::dto::{self, ExerciseDto, NewExerciseDto};
+use super::{execute, expect_done, invalid, unexpected};
+use crate::dto::{self, ExerciseChanges, ExerciseChangesDto, ExerciseDto, NewExerciseDto};
 use crate::error::{self, IpcError};
 
 /**
@@ -37,12 +37,45 @@ pub fn create_exercise<P: Ports>(
     let id = dto::command_id(command_id).map_err(|e| invalid(COMMAND, &e))?;
     let create =
         CreateExercise::try_from(exercise).map_err(|e| invalid(COMMAND, &e.within("exercise")))?;
-    match execute(os, COMMAND, id, create)? {
-        CommandOutcome::ExerciseCreated(exercise) => Ok(exercise.to_string()),
-        outcome @ (CommandOutcome::SessionStarted(_)
-        | CommandOutcome::ExerciseAdded(_)
-        | CommandOutcome::SetLogged(_)
-        | CommandOutcome::SessionFinished
-        | CommandOutcome::DeloadSet) => Err(unexpected(COMMAND, outcome)),
-    }
+    let outcome = execute(os, COMMAND, id, create)?;
+    let CommandOutcome::ExerciseCreated(exercise) = outcome else {
+        return Err(unexpected(COMMAND, outcome));
+    };
+    Ok(exercise.to_string())
+}
+
+/**
+ * Replaces an exercise's name and scheme. Its tracking mode can't change.
+ *
+ * # Errors
+ *
+ * `INVALID_INPUT` for a malformed ID or a rejected name or scheme;
+ * `EXERCISE_NOT_FOUND`; `STORAGE_FAILED` if the store fails.
+ */
+pub fn update_exercise<P: Ports>(
+    os: &GymOs<P>,
+    command_id: &str,
+    exercise: &str,
+    changes: ExerciseChangesDto,
+) -> Result<(), IpcError> {
+    const COMMAND: &str = "update_exercise";
+    let parse = || {
+        let id = dto::command_id(command_id)?;
+        let exercise = dto::exercise_id(exercise, "exercise")?;
+        let changes = ExerciseChanges::try_from(changes).map_err(|e| e.within("changes"))?;
+        Ok::<_, dto::Invalid>((
+            id,
+            UpdateExercise {
+                exercise,
+                name: changes.name,
+                scheme: changes.scheme,
+            },
+        ))
+    };
+    let (id, update) = parse().map_err(|e| invalid(COMMAND, &e))?;
+    expect_done(
+        COMMAND,
+        execute(os, COMMAND, id, update)?,
+        CommandOutcome::ExerciseUpdated,
+    )
 }

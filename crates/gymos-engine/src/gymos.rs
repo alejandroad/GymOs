@@ -2,7 +2,9 @@
 
 use core::fmt;
 
-use gymos_domain::{Exercise, Session, SessionExerciseId, SessionId, Timestamp};
+use gymos_domain::{
+    Activity, ActivityId, ActivityKind, Exercise, Session, SessionExerciseId, SessionId, Timestamp,
+};
 
 use crate::command::{Command, CommandOutcome};
 use crate::commands;
@@ -37,7 +39,7 @@ impl<P: Ports> GymOs<P> {
      * # Errors
      *
      * - [`EngineError::NotFound`] if the command names a missing session,
-     *   entry or exercise.
+     *   entry, set or exercise. A deleted one is missing.
      * - [`EngineError::Domain`] if a domain rule rejects the change, such as
      *   a set in the wrong tracking mode or an end time before the start.
      * - [`EngineError::Repo`] if the store fails.
@@ -133,6 +135,25 @@ impl<P: Ports> GymOs<P> {
     ) -> Result<Vec<SessionHeader>, EngineError> {
         self.store
             .read(|tx| queries::sessions_before(tx, cursor, limit))
+    }
+
+    /**
+     * A page of recorded activities of one kind, newest first: by start
+     * (UTC), then by ID, both descending. `cursor` and `limit` work as in
+     * [`GymOs::sessions_before`].
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn activities_before(
+        &self,
+        kind: ActivityKind,
+        cursor: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Result<Vec<Activity>, EngineError> {
+        self.store
+            .read(|tx| queries::activities_before(tx, kind, cursor, limit))
     }
 }
 

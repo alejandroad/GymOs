@@ -14,9 +14,11 @@
 
 use gymos_domain::progression::{ProgressionScheme, RepRange};
 use gymos_domain::{
-    Distance, DurationSecs, Effort, Exercise, ExerciseId, ImportFormat, Load, LoggedSet, Name,
-    Note, Reps, Rir, Rpe, Session, SessionExercise, SessionExerciseId, SessionId, SetId,
-    SetMetrics, SetType, Source, TemplateId, Timestamp, TrackingMode, UtcOffset, Uuid, WeightUnit,
+    Activity, ActivityDetails, ActivityId, ActivityKind, Distance, DurationSecs, Effort,
+    ElapsedTime, ElevationGain, Energy, Environment, Exercise, ExerciseId, HeartRate, ImportFormat,
+    Load, LoggedSet, Name, Note, PerceivedEffort, Reps, Rir, Rpe, Session, SessionExercise,
+    SessionExerciseId, SessionId, SetId, SetMetrics, SetType, Source, TemplateId, Timestamp,
+    TrackingMode, UtcOffset, Uuid, WeightUnit,
 };
 use proptest::prelude::*;
 use proptest::sample::select;
@@ -336,4 +338,86 @@ fn build(
             .expect("the end is at or after the start");
     }
     (exercises, session)
+}
+
+/** Any activity kind. */
+pub fn activity_kind() -> impl Strategy<Value = ActivityKind> {
+    select(vec![
+        ActivityKind::Run,
+        ActivityKind::Ride,
+        ActivityKind::StairStepper,
+        ActivityKind::StrengthTraining,
+        ActivityKind::Yoga,
+        ActivityKind::Other,
+    ])
+}
+
+/**
+ * A valid activity with any mix of details that fits its kind. It may link
+ * to the session with ID 1, the one [`session_with_exercises`] generates,
+ * which must be saved first.
+ */
+pub fn activity() -> impl Strategy<Value = Activity> {
+    use proptest::option::of;
+    let bpm = || HeartRate::MIN_BPM..=HeartRate::MAX_BPM;
+    (
+        (
+            activity_kind(),
+            timestamp(),
+            ElapsedTime::MIN..=ElapsedTime::MAX,
+            source(),
+        ),
+        (
+            of(name()),
+            of(select(vec![Environment::Indoor, Environment::Outdoor])),
+            any::<bool>(),
+            of(0_u32..=ElapsedTime::MAX),
+            of(distance()),
+            of(0..=ElevationGain::MAX_M),
+        ),
+        (
+            of(bpm()),
+            of(bpm()),
+            of(0..=Energy::MAX_KCAL),
+            of(PerceivedEffort::MIN..=PerceivedEffort::MAX),
+            of(note()),
+        ),
+    )
+        .prop_filter_map(
+            "details that fit the kind",
+            |(
+                (kind, started_at, seconds, source),
+                (title, environment, linked, moving, distance, climb),
+                (average, max, kcal, effort, note),
+            )| {
+                let heart = |n: Option<u8>| n.and_then(|n| HeartRate::from_bpm(n).ok());
+                let (average, max) = match (average, max) {
+                    (Some(a), Some(b)) => (Some(a.min(b)), Some(a.max(b))),
+                    one_or_none => one_or_none,
+                };
+                let details = ActivityDetails {
+                    title,
+                    environment,
+                    linked_session: (linked && kind == ActivityKind::StrengthTraining)
+                        .then(|| SessionId::from_uuid(Uuid::from_u128(1))),
+                    moving: moving.and_then(|m| ElapsedTime::new(m % seconds + 1).ok()),
+                    distance: distance.filter(|_| kind.tracks_distance()),
+                    elevation_gain: climb.and_then(|m| ElevationGain::from_metres(m).ok()),
+                    average_heart_rate: heart(average),
+                    max_heart_rate: heart(max),
+                    energy: kcal.and_then(|k| Energy::from_kcal(k).ok()),
+                    effort: effort.and_then(|e| PerceivedEffort::new(e).ok()),
+                    note,
+                };
+                Activity::new(
+                    ActivityId::from_uuid(Uuid::from_u128(0xAC)),
+                    kind,
+                    started_at,
+                    ElapsedTime::new(seconds).ok()?,
+                    details,
+                    source,
+                )
+                .ok()
+            },
+        )
 }

@@ -20,7 +20,7 @@ use gymos_desktop::state::{
 };
 use gymos_domain::{Timestamp, UtcOffset};
 
-/** A real v1 database at `path`, then closed. */
+/** A real database at `path`, then closed. */
 fn create_database(dir: &Path) {
     let startup = state::open(dir);
     assert!(matches!(startup.backend(), Backend::Ready(_)));
@@ -75,7 +75,7 @@ fn a_database_from_a_newer_gymos_is_refused_and_left_untouched() {
             backups: Some(dir.path().display().to_string()),
             schema: Some(SchemaVersionsDto {
                 found: 99,
-                supported: 1
+                supported: 3
             }),
         }
     );
@@ -184,4 +184,34 @@ fn a_pending_migration_is_backed_up_under_the_clock_label_first() {
         .unwrap();
     assert_eq!(label.len(), "2026-11-23T13-30-00Z".len(), "{label}");
     assert!(label.starts_with("20") && label.ends_with('Z'), "{label}");
+}
+
+#[test]
+fn closing_leaves_everything_in_the_main_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let startup = state::open(dir.path());
+    let app = startup.app().unwrap();
+    gymos_desktop::handlers::start_session(
+        &app,
+        &gymos_domain::Uuid::from_u128(1).to_string(),
+        gymos_desktop::dto::NewSessionDto::default(),
+    )
+    .unwrap();
+    drop(app);
+    let wal = dir.path().join(format!("{DATABASE_FILE}-wal"));
+    assert!(wal.exists(), "the session is still in the WAL");
+
+    startup.close();
+    assert!(!wal.exists(), "SQLite folded it into the main file");
+    assert_eq!(startup.app().unwrap_err().code, ErrorCode::StoreUnavailable);
+
+    /* A copy of the main file alone has the session. */
+    let copy = tempfile::tempdir().unwrap();
+    fs::copy(
+        dir.path().join(DATABASE_FILE),
+        copy.path().join(DATABASE_FILE),
+    )
+    .unwrap();
+    let restored = state::open(copy.path()).app().unwrap();
+    assert_eq!(restored.sessions_before(None, 10).unwrap().len(), 1);
 }

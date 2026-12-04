@@ -41,11 +41,13 @@ contract!(
     a_command_is_applied_once,
     every_outcome_round_trips,
     saving_a_session_replaces_it,
+    deleting_a_session_removes_it_from_every_read,
     sessions_containing_lists_every_match,
     an_empty_store_lists_nothing,
     exercises_lists_every_exercise_once,
     sessions_page_is_newest_first,
     sessions_page_is_keyed_by_position,
+    activities_are_paged_by_kind_and_deleted,
 );
 
 #[test]

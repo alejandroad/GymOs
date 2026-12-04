@@ -12,8 +12,9 @@
 use tauri::State;
 
 use crate::dto::{
-    ExerciseDto, NewExerciseDto, NewSessionDto, NewSetDto, SessionCursorDto, SessionDto,
-    SessionPageDto, SessionVerdictsDto,
+    BaselineDto, ExerciseChangesDto, ExerciseDto, NewExerciseDto, NewSessionDto, NewSetDto,
+    RunCursorDto, RunPageDto, RunValuesDto, SessionCursorDto, SessionDto, SessionPageDto,
+    SessionVerdictsDto, TimestampDto,
 };
 use crate::error::{ErrorCode, IpcError};
 use crate::handlers;
@@ -194,6 +195,166 @@ pub(crate) async fn session_verdicts(
     let app = startup.app()?;
     blocking("session_verdicts", move || {
         handlers::session_verdicts(&app, &session)
+    })
+    .await
+}
+
+/** Replaces a logged set with complete new values. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn edit_set(
+    startup: State<'_, Startup>,
+    command_id: String,
+    session: String,
+    entry: String,
+    set: String,
+    values: NewSetDto,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("edit_set", move || {
+        handlers::edit_set(&app, &command_id, &session, &entry, &set, values)
+    })
+    .await
+}
+
+/** Deletes a logged set. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn delete_set(
+    startup: State<'_, Startup>,
+    command_id: String,
+    session: String,
+    entry: String,
+    set: String,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("delete_set", move || {
+        handlers::delete_set(&app, &command_id, &session, &entry, &set)
+    })
+    .await
+}
+
+/** Removes an exercise entry, with its sets, from a session. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn remove_exercise(
+    startup: State<'_, Startup>,
+    command_id: String,
+    session: String,
+    entry: String,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("remove_exercise", move || {
+        handlers::remove_exercise(&app, &command_id, &session, &entry)
+    })
+    .await
+}
+
+/** Deletes a session with everything logged in it. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn delete_session(
+    startup: State<'_, Startup>,
+    command_id: String,
+    session: String,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("delete_session", move || {
+        handlers::delete_session(&app, &command_id, &session)
+    })
+    .await
+}
+
+/** Replaces an exercise's name and scheme. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn update_exercise(
+    startup: State<'_, Startup>,
+    command_id: String,
+    exercise: String,
+    changes: ExerciseChangesDto,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("update_exercise", move || {
+        handlers::update_exercise(&app, &command_id, &exercise, changes)
+    })
+    .await
+}
+
+/** What an entry is compared with, or `null` the first time. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn last_time(
+    startup: State<'_, Startup>,
+    session: String,
+    entry: String,
+) -> Result<Option<BaselineDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("last_time", move || {
+        handlers::last_time(&app, &session, &entry)
+    })
+    .await
+}
+
+/** Logs a run; returns its ID. Without `startedAt`, it just ended. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn log_run(
+    startup: State<'_, Startup>,
+    command_id: String,
+    started_at: Option<TimestampDto>,
+    run: RunValuesDto,
+) -> Result<String, IpcError> {
+    let app = startup.app()?;
+    blocking("log_run", move || {
+        handlers::log_run(&app, &command_id, started_at, run)
+    })
+    .await
+}
+
+/** Replaces a run with complete new values. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn edit_run(
+    startup: State<'_, Startup>,
+    command_id: String,
+    run: String,
+    started_at: TimestampDto,
+    values: RunValuesDto,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("edit_run", move || {
+        handlers::edit_run(&app, &command_id, &run, started_at, values)
+    })
+    .await
+}
+
+/** Deletes a run. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn delete_run(
+    startup: State<'_, Startup>,
+    command_id: String,
+    run: String,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("delete_run", move || {
+        handlers::delete_run(&app, &command_id, &run)
+    })
+    .await
+}
+
+/** A page of runs, newest first. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn list_runs(
+    startup: State<'_, Startup>,
+    cursor: Option<RunCursorDto>,
+    limit: u32,
+) -> Result<RunPageDto, IpcError> {
+    let app = startup.app()?;
+    blocking("list_runs", move || {
+        handlers::list_runs(&app, cursor, limit)
     })
     .await
 }
