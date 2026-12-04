@@ -7,7 +7,7 @@
 #   use the same compiler; Node from apps/desktop/.nvmrc and pnpm from
 #   apps/desktop/package.json (`packageManager`).
 # - Any Linux job that compiles gymos-desktop (the Tauri shell) needs
-#   WebKitGTK and friends first; the packages are cached between runs.
+#   WebKitGTK and friends first.
 #   Dev-profile builds don't embed the frontend, so they need no `pnpm build`.
 # - The Tauri WebDriver end-to-end test is its own ticket (PROMPT-4 T-13).
 
@@ -46,10 +46,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Tauri's Linux prerequisites
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: ${{ env.TAURI_LINUX_PACKAGES }}
-          version: tauri-2
+        # `update` first: the runner image's package list goes stale, and the
+        # versions it names are then gone from the mirrors (404).
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $TAURI_LINUX_PACKAGES
       - name: Install pinned toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -171,10 +172,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Tauri's Linux prerequisites
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: ${{ env.TAURI_LINUX_PACKAGES }}
-          version: tauri-2
+        # `update` first: the runner image's package list goes stale, and the
+        # versions it names are then gone from the mirrors (404).
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $TAURI_LINUX_PACKAGES
       - name: Install pinned toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
