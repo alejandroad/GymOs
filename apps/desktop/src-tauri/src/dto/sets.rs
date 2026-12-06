@@ -286,7 +286,7 @@ impl TryFrom<EffortDto> for Effort {
     }
 }
 
-/** A set to log. */
+/** A set's complete values, to log a new set or to correct one (C-3). */
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewSetDto {
@@ -300,7 +300,7 @@ pub struct NewSetDto {
     pub note: Option<String>,
 }
 
-/** The domain values of a [`NewSetDto`], ready for a `LogSet` command. */
+/** The domain values of a [`NewSetDto`], ready for a `LogSet` or `EditSet` command. */
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSet {
     /** The role the set played. */

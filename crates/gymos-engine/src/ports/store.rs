@@ -11,13 +11,17 @@
  * checks its own rules before it is saved.
  */
 
-use gymos_domain::{Exercise, ExerciseId, Session, SessionId, TemplateId, Timestamp};
+use gymos_domain::{
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionId, TemplateId,
+    Timestamp,
+};
 
 use crate::command::{CommandId, CommandOutcome};
 use crate::error::{EngineError, RepoError};
 
 /**
- * Persistent storage for exercises, sessions and applied commands.
+ * Persistent storage for exercises, sessions, activities and applied
+ * commands.
  *
  * Every command makes exactly one [`write`](Store::write) call. Queries use
  * [`read`](Store::read).
@@ -149,6 +153,31 @@ pub trait ReadTx {
         before: Option<(Timestamp, SessionId)>,
         limit: u16,
     ) -> Result<Vec<SessionHeader>, RepoError>;
+
+    /**
+     * Loads one activity.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or the stored row is invalid.
+     */
+    fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError>;
+
+    /**
+     * One page of activities of one kind, newest first, with the same order
+     * and the same `before` and `limit` rules as
+     * [`sessions_page`](ReadTx::sessions_page).
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn activities_page(
+        &self,
+        kind: ActivityKind,
+        before: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Result<Vec<Activity>, RepoError>;
 }
 
 /** Writes, inside a [`Store::write`] transaction. */
@@ -199,4 +228,36 @@ pub trait WriteTx: ReadTx {
      * [`RepoError`] if the store fails.
      */
     fn save_session(&mut self, session: &Session) -> Result<(), RepoError>;
+
+    /**
+     * Removes a session with its entries and sets, so no read returns any
+     * of them again. Removing one that isn't stored changes nothing.
+     *
+     * [`save_session`](WriteTx::save_session) would store it again, so a
+     * command that changes a session always loads it first.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails.
+     */
+    fn delete_session(&mut self, session: SessionId) -> Result<(), RepoError>;
+
+    /**
+     * Inserts or replaces an activity.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails.
+     */
+    fn save_activity(&mut self, activity: &Activity) -> Result<(), RepoError>;
+
+    /**
+     * Removes an activity, so no read returns it again. Removing one that
+     * isn't stored changes nothing.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails.
+     */
+    fn delete_activity(&mut self, activity: ActivityId) -> Result<(), RepoError>;
 }

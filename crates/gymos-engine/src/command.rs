@@ -15,24 +15,24 @@
  *
  * ## Creating versus correcting
  *
- * The commands here only **add**: a set, an entry, a session, an exercise,
- * or a session's end time and deload mark. None of them changes or removes
- * something already logged; [`LogSet`] always appends a new set.
+ * Adding and correcting are separate commands, so a retry can never turn
+ * one into the other. [`LogSet`] always appends a new set; [`EditSet`] and
+ * [`DeleteSet`] only touch a set that exists, and fail with `NotFound`
+ * otherwise. [`RemoveExercise`], [`DeleteSession`] and [`UpdateExercise`]
+ * correct the rest.
  *
- * Corrections (editing or deleting a set, removing an entry, deleting a
- * session, renaming an exercise or changing its scheme) are planned as
- * their own commands with the records PR. Verdicts need nothing from them,
- * since they are computed on read, but records are materialized (DD-14), so
- * every correction must also recompute the records it affects, in the same
- * transaction.
+ * Verdicts need nothing from a correction, since they are computed on read.
+ * Records will be materialized (DD-14), so once they exist every correction
+ * must also recompute the records it affects, in the same transaction.
  */
 
 use core::fmt;
 
-use gymos_domain::{ExerciseId, SessionExerciseId, SessionId, SetId, Uuid};
+use gymos_domain::{ActivityId, ExerciseId, SessionExerciseId, SessionId, SetId, Uuid};
 
 use crate::commands::{
-    AddExercise, CreateExercise, FinishSession, LogSet, SetDeload, StartSession,
+    AddExercise, CreateExercise, DeleteActivity, DeleteSession, DeleteSet, EditActivity, EditSet,
+    FinishSession, LogActivity, LogSet, RemoveExercise, SetDeload, StartSession, UpdateExercise,
 };
 
 /** Identifies one command, so that applying it twice changes nothing. */
@@ -87,13 +87,29 @@ pub enum CommandKind {
     AddExercise(AddExercise),
     /**
      * Appends a new set to a session entry. It never changes an existing
-     * set; correcting one is a separate command, planned with records.
+     * set; [`EditSet`] does.
      */
     LogSet(LogSet),
     /** Finishes a session, or corrects its end time. */
     FinishSession(FinishSession),
     /** Marks or unmarks a session as a deload. */
     SetDeload(SetDeload),
+    /** Corrects a logged set. */
+    EditSet(EditSet),
+    /** Removes a logged set. */
+    DeleteSet(DeleteSet),
+    /** Removes an exercise entry, with its sets, from a session. */
+    RemoveExercise(RemoveExercise),
+    /** Removes a whole session. */
+    DeleteSession(DeleteSession),
+    /** Renames an exercise or changes its progression scheme. */
+    UpdateExercise(UpdateExercise),
+    /** Records a run, ride or any other activity. */
+    LogActivity(LogActivity),
+    /** Corrects a recorded activity. */
+    EditActivity(EditActivity),
+    /** Removes a recorded activity. */
+    DeleteActivity(DeleteActivity),
 }
 
 macro_rules! command_from {
@@ -112,7 +128,15 @@ command_from!(
     AddExercise,
     LogSet,
     FinishSession,
-    SetDeload
+    SetDeload,
+    EditSet,
+    DeleteSet,
+    RemoveExercise,
+    DeleteSession,
+    UpdateExercise,
+    LogActivity,
+    EditActivity,
+    DeleteActivity
 );
 
 /**
@@ -136,4 +160,20 @@ pub enum CommandOutcome {
     SessionFinished,
     /** The session's deload mark was set as asked. */
     DeloadSet,
+    /** The set now holds the new values. */
+    SetEdited,
+    /** The set was removed. */
+    SetDeleted,
+    /** The entry and its sets were removed from the session. */
+    ExerciseRemoved,
+    /** The session was removed. */
+    SessionDeleted,
+    /** The exercise has the new name and scheme. */
+    ExerciseUpdated,
+    /** The activity was recorded with this ID. */
+    ActivityLogged(ActivityId),
+    /** The activity now holds the new values. */
+    ActivityEdited,
+    /** The activity was removed. */
+    ActivityDeleted,
 }

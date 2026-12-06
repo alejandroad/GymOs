@@ -8,7 +8,9 @@
  */
 
 use gymos_domain::progression::VerdictError;
-use gymos_domain::{ExerciseId, SessionError, SessionExerciseId, SessionId};
+use gymos_domain::{
+    ActivityError, ActivityId, ExerciseId, SessionError, SessionExerciseId, SessionId, SetId,
+};
 use thiserror::Error;
 
 /**
@@ -36,6 +38,9 @@ pub enum DomainError {
     /** A session or one of its entries rejected the change. */
     #[error(transparent)]
     Session(#[from] SessionError),
+    /** An activity's details don't fit together. */
+    #[error(transparent)]
+    Activity(#[from] ActivityError),
     /**
      * A verdict could not be computed. Because the engine never pairs
      * different exercises and a tracking mode can't change once sets exist
@@ -59,6 +64,15 @@ pub enum Missing {
         /** The entry that wasn't in it. */
         entry: SessionExerciseId,
     },
+    /** The entry exists but has no set with this ID. */
+    Set {
+        /** The entry that was searched. */
+        entry: SessionExerciseId,
+        /** The set that wasn't in it. */
+        set: SetId,
+    },
+    /** No activity with this ID. */
+    Activity(ActivityId),
 }
 
 impl core::fmt::Display for Missing {
@@ -67,6 +81,8 @@ impl core::fmt::Display for Missing {
             Self::Exercise(id) => write!(f, "exercise {id}"),
             Self::Session(id) => write!(f, "session {id}"),
             Self::Entry { session, entry } => write!(f, "entry {entry} in session {session}"),
+            Self::Set { entry, set } => write!(f, "set {set} in entry {entry}"),
+            Self::Activity(id) => write!(f, "activity {id}"),
         }
     }
 }
@@ -94,6 +110,12 @@ pub enum EngineError {
 impl From<SessionError> for EngineError {
     fn from(error: SessionError) -> Self {
         Self::Domain(DomainError::Session(error))
+    }
+}
+
+impl From<ActivityError> for EngineError {
+    fn from(error: ActivityError) -> Self {
+        Self::Domain(DomainError::Activity(error))
     }
 }
 

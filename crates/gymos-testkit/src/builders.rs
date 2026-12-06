@@ -11,11 +11,11 @@
 )]
 
 use gymos_domain::{
-    Effort, Exercise, ExerciseId, Load, LoggedSet, Name, Note, Reps, Rpe, Session, SessionExercise,
-    SessionExerciseId, SessionId, SetId, SetMetrics, SetType, Source, TemplateId, Timestamp,
-    TrackingMode, UtcOffset, WeightUnit,
+    Activity, ActivityDetails, ActivityId, ActivityKind, Effort, ElapsedTime, Exercise, ExerciseId,
+    Load, LoggedSet, Name, Note, Reps, Rpe, Session, SessionExercise, SessionExerciseId, SessionId,
+    SetId, SetMetrics, SetType, Source, TemplateId, Timestamp, TrackingMode, UtcOffset, WeightUnit,
 };
-use gymos_engine::{IdGen, LogSet};
+use gymos_engine::{EditSet, IdGen, LogSet};
 
 /**
  * `kg(102, 50)` is 102.50 kg.
@@ -87,6 +87,25 @@ pub fn exercise(id: ExerciseId, label: &str, mode: TrackingMode) -> Exercise {
     }
 }
 
+/**
+ * A half-hour activity with no details.
+ *
+ * # Panics
+ *
+ * Never: the time is valid and there are no details to refuse.
+ */
+pub fn activity(id: ActivityId, kind: ActivityKind, started_at: Timestamp) -> Activity {
+    Activity::new(
+        id,
+        kind,
+        started_at,
+        ElapsedTime::new(1_800).expect("valid test time"),
+        ActivityDetails::default(),
+        Source::Manual,
+    )
+    .expect("valid test activity")
+}
+
 /** One set to log, `Working` unless changed. */
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetBuilder {
@@ -147,6 +166,19 @@ impl SetBuilder {
         LogSet {
             session,
             entry,
+            set_type: self.set_type,
+            metrics: self.metrics,
+            effort: self.effort,
+            note: self.note.clone(),
+        }
+    }
+
+    /** The `EditSet` command that replaces `set` with this one. */
+    pub fn edit(&self, session: SessionId, entry: SessionExerciseId, set: SetId) -> EditSet {
+        EditSet {
+            session,
+            entry,
+            set,
             set_type: self.set_type,
             metrics: self.metrics,
             effort: self.effort,

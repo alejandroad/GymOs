@@ -11,6 +11,7 @@
  * where errors can name the table, the row and the field.
  */
 
+mod activity;
 mod codes;
 mod command;
 mod entry;
@@ -18,9 +19,12 @@ mod exercise;
 mod session;
 mod set;
 
+pub(crate) use activity::{activities_page, delete_activity, load_activity, save_activity};
 pub(crate) use command::{load_outcome, save_outcome};
 pub(crate) use exercise::{list_exercises, load_exercise, save_exercise};
-pub(crate) use session::{load_session, save_session, sessions_containing, sessions_page};
+pub(crate) use session::{
+    delete_session, load_session, save_session, sessions_containing, sessions_page,
+};
 
 use gymos_domain::{Load, Name, Note, Timestamp, UtcOffset, Uuid};
 

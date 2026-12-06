@@ -44,7 +44,29 @@ pub(crate) fn save_session(conn: &Connection, session: &Session) -> Result<(), R
         }
     }
     save_row(conn, session)?;
-    let id = blob(session.id().as_uuid());
+    tombstone_children(conn, session.id())?;
+    for (position, entry) in (0_i64..).zip(session.exercises()) {
+        save_entry(conn, session.id(), position, entry)?;
+    }
+    Ok(())
+}
+
+/**
+ * Tombstones a session with its entries and sets (C-4). The rows stay on
+ * disk: sync needs them (DD-04).
+ */
+pub(crate) fn delete_session(conn: &Connection, id: SessionId) -> Result<(), RepoError> {
+    tombstone_children(conn, id)?;
+    conn.prepare_cached("UPDATE sessions SET deleted = 1 WHERE id = ?1 AND deleted = 0")
+        .repo()?
+        .execute([blob(id.as_uuid())])
+        .repo()?;
+    Ok(())
+}
+
+/** Tombstones every live entry and set of a session. */
+fn tombstone_children(conn: &Connection, id: SessionId) -> Result<(), RepoError> {
+    let id = blob(id.as_uuid());
     conn.prepare_cached(
         "UPDATE sets SET deleted = 1
          WHERE deleted = 0
@@ -59,9 +81,6 @@ pub(crate) fn save_session(conn: &Connection, session: &Session) -> Result<(), R
     .repo()?
     .execute([id])
     .repo()?;
-    for (position, entry) in (0_i64..).zip(session.exercises()) {
-        save_entry(conn, session.id(), position, entry)?;
-    }
     Ok(())
 }
 

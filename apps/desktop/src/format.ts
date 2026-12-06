@@ -39,18 +39,48 @@ export function formatLoad(load: LoadDto): string {
 }
 
 /**
- * Reads a load typed by the user, exactly: "102.5" in kg is 10250
- * hundredths. Up to two decimals, with a dot or a comma. `null` if it
- * isn't a number of that form; the range is checked by Rust.
+ * Reads a number typed by the user as hundredths, exactly: "102.5" is
+ * 10250. Up to two decimals, with a dot or a comma. `null` if it isn't a
+ * number of that form; the range is checked by Rust.
  */
-export function parseLoad(text: string, unit: WeightUnitDto): LoadDto | null {
+export function parseHundredths(text: string): number | null {
   const match = /^(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(text.trim());
   if (match === null) {
     return null;
   }
-  const whole = Number(match[1]);
-  const fraction = Number((match[2] ?? "").padEnd(2, "0"));
-  return { hundredths: whole * 100 + fraction, unit };
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+/** Reads a load typed by the user: "102.5" in kg is 10250 hundredths. */
+export function parseLoad(text: string, unit: WeightUnitDto): LoadDto | null {
+  const value = parseHundredths(text);
+  return value === null ? null : { hundredths: value, unit };
+}
+
+/** Seconds as a clock reads them: 1530 is "25:30", 6300 is "1:45:00". */
+export function formatDuration(seconds: number): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const minutes = Math.trunc(seconds / 60);
+  const rest = pad(seconds % 60);
+  return minutes < 60
+    ? `${String(minutes)}:${rest}`
+    : `${String(Math.trunc(minutes / 60))}:${pad(minutes % 60)}:${rest}`;
+}
+
+/**
+ * Reads a time typed by the user, in seconds: "25:30", "1:45:00", or whole
+ * minutes such as "30". `null` if it isn't one.
+ */
+export function parseDuration(text: string): number | null {
+  const minutes = parseCount(text);
+  if (minutes !== null) {
+    return minutes * 60;
+  }
+  const match = /^(?:(\d{1,3}):([0-5]\d)|(\d{1,4})):([0-5]\d)$/.exec(text.trim());
+  if (match === null) {
+    return null;
+  }
+  return Number(match[1] ?? 0) * 3600 + Number(match[2] ?? match[3]) * 60 + Number(match[4]);
 }
 
 /** A whole number typed by the user, or `null`. The range is checked by Rust. */
@@ -131,6 +161,19 @@ const DATE = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
+const DAY = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC",
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** Which day something happened, on the user's clock then: see `formatWhen`. */
+export function formatDay(at: TimestampDto): string {
+  return DAY.format(new Date(at.utcMs + at.offsetMin * 60_000));
+}
+
 /**
  * When something happened, on the clock the user had then (DD-04): the
  * UTC instant shifted by its recorded offset, shown as UTC, so Monday's
@@ -138,4 +181,31 @@ const DATE = new Intl.DateTimeFormat(undefined, {
  */
 export function formatWhen(at: TimestampDto): string {
   return DATE.format(new Date(at.utcMs + at.offsetMin * 60_000));
+}
+
+/** A moment as a `datetime-local` value, on the clock the user had then. */
+export function toLocalTime(at: TimestampDto): string {
+  return new Date(at.utcMs + at.offsetMin * 60_000).toISOString().slice(0, 16);
+}
+
+/** Minutes east of UTC on this computer's clock at a given moment. */
+function offsetHere(at: Date): number {
+  return -at.getTimezoneOffset();
+}
+
+/**
+ * Reads a `datetime-local` value on this computer's clock, with the offset
+ * of that date, so it is right across a daylight-saving change. If it
+ * corrects a moment recorded in another time zone, it stays in that zone.
+ * `null` if it isn't a date and time.
+ */
+export function parseLocalTime(text: string, corrects: TimestampDto | null): TimestampDto | null {
+  const wall = Date.parse(`${text}Z`);
+  if (Number.isNaN(wall)) {
+    return null;
+  }
+  /* Without a "Z", a date and time is read on this computer's clock. */
+  const elsewhere = corrects !== null && corrects.offsetMin !== offsetHere(new Date(corrects.utcMs));
+  const offset = elsewhere ? corrects.offsetMin : offsetHere(new Date(text));
+  return { utcMs: wall - offset * 60_000, offsetMin: offset };
 }

@@ -40,7 +40,9 @@ mod seq_ids;
 pub mod stories;
 pub mod strategies;
 
-pub use builders::{SessionBuilder, SetBuilder, at, exercise, kg, lb, name, reps, rpe, working};
+pub use builders::{
+    SessionBuilder, SetBuilder, activity, at, exercise, kg, lb, name, reps, rpe, working,
+};
 pub use fake_store::{FakeRead, FakeState, FakeStore, FakeWrite};
 pub use fixed_clock::{FixedClock, SteppingClock};
 pub use gym::{LoggedSession, SessionPlan, TestGym, TestPorts};

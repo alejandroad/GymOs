@@ -102,6 +102,20 @@ fn removed_children_are_tombstoned_not_deleted() {
 }
 
 #[test]
+fn deleting_a_session_tombstones_its_entries_and_sets_too() {
+    let db = TempDb::new();
+    let store = db.open();
+    save(&store, &session(session_id(1), &[(entry_id(1), &[1, 2])])).unwrap();
+    save(&store, &session(session_id(2), &[(entry_id(2), &[3])])).unwrap();
+    store
+        .write(|tx| Ok(tx.delete_session(session_id(1))?))
+        .unwrap();
+
+    assert_eq!(rows(&db, "session_entries"), (1, 1), "session 2's is live");
+    assert_eq!(rows(&db, "sets"), (1, 2));
+}
+
+#[test]
 fn an_id_tombstoned_in_a_committed_write_is_revived() {
     let db = TempDb::new();
     let store = db.open();

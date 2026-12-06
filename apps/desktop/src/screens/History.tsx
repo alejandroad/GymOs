@@ -2,78 +2,33 @@
  * Past sessions, newest first, a page at a time (T-6). Opening one shows
  * its sets and verdicts; past sessions stay editable (product §3.5).
  */
-import { useCallback, useEffect, useState } from "react";
-
-import type { IpcError, SessionCursorDto, SessionHeaderDto, SessionPageDto } from "../bindings";
+import type { SessionCursorDto, SessionHeaderDto } from "../bindings";
 import { ErrorNotice } from "../ErrorNotice";
 import { formatWhen } from "../format";
 import { type Outcome, reads } from "../ipc";
-
-/** Sessions per page. */
-export const PAGE_SIZE = 20;
+import { type Page, usePages } from "../usePages";
 
 interface Props {
   readonly onOpen: (session: string) => void;
 }
 
+async function readSessions(
+  cursor: SessionCursorDto | null,
+  limit: number,
+): Promise<Outcome<Page<SessionHeaderDto, SessionCursorDto>>> {
+  const page = await reads.listSessions(cursor, limit);
+  return page.ok ? { ok: true, value: { items: page.value.sessions, next: page.value.next } } : page;
+}
+
 export function History({ onOpen }: Props) {
-  const [sessions, setSessions] = useState<SessionHeaderDto[]>([]);
-  const [next, setNext] = useState<SessionCursorDto | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  /* One page at a time: a second click would append the same page again. */
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<IpcError | null>(null);
-
-  /* Shows a page read after `cursor`: the first page replaces, later ones append. */
-  const show = useCallback((cursor: SessionCursorDto | null, page: Outcome<SessionPageDto>) => {
-    if (!page.ok) {
-      setError(page.error);
-      return;
-    }
-    setError(null);
-    setSessions((shown) => (cursor === null ? page.value.sessions : [...shown, ...page.value.sessions]));
-    setNext(page.value.next);
-    setLoaded(true);
-  }, []);
-
-  const load = useCallback(
-    (cursor: SessionCursorDto | null) => {
-      setLoading(true);
-      void reads.listSessions(cursor, PAGE_SIZE).then((page) => {
-        setLoading(false);
-        show(cursor, page);
-      });
-    },
-    [show],
-  );
-
-  useEffect(() => {
-    const stale = new AbortController();
-    void reads.listSessions(null, PAGE_SIZE).then((page) => {
-      if (!stale.signal.aborted) {
-        show(null, page);
-      }
-    });
-    return () => {
-      stale.abort();
-    };
-  }, [show]);
-
+  const { items, loaded, loading, error, hasMore, more, retry } = usePages(readSessions);
   return (
     <main>
-      <h1>History</h1>
-      {error !== null && (
-        <ErrorNotice
-          error={error}
-          busy={loading}
-          onRetry={() => {
-            load(loaded ? next : null);
-          }}
-        />
-      )}
-      {loaded && sessions.length === 0 && <p className="muted">No sessions yet.</p>}
+      <h1 tabIndex={-1}>History</h1>
+      {error !== null && <ErrorNotice error={error} busy={loading} onRetry={retry} />}
+      {loaded && items.length === 0 && <p className="muted">No sessions yet.</p>}
       <ul aria-label="Past sessions" className="list">
-        {sessions.map((s) => (
+        {items.map((s) => (
           <li key={s.id}>
             <button
               type="button"
@@ -89,15 +44,8 @@ export function History({ onOpen }: Props) {
           </li>
         ))}
       </ul>
-      {next !== null && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={loading}
-          onClick={() => {
-            load(next);
-          }}
-        >
+      {hasMore && (
+        <button type="button" className="secondary" disabled={loading} onClick={more}>
           Show older sessions
         </button>
       )}

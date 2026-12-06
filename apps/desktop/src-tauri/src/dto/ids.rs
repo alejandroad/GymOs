@@ -5,7 +5,7 @@
  * argument.
  */
 
-use gymos_domain::{ExerciseId, SessionExerciseId, SessionId, Uuid};
+use gymos_domain::{ActivityId, ExerciseId, SessionExerciseId, SessionId, SetId, Uuid};
 use gymos_engine::CommandId;
 
 use super::Invalid;
@@ -58,4 +58,26 @@ pub fn session_id(raw: &str, field: &str) -> Result<SessionId, Invalid> {
  */
 pub fn entry_id(raw: &str, field: &str) -> Result<SessionExerciseId, Invalid> {
     uuid(raw, field).map(SessionExerciseId::from_uuid)
+}
+
+/**
+ * A set ID from the argument named `field`.
+ *
+ * # Errors
+ *
+ * [`Invalid`] at `field` if it isn't a UUID.
+ */
+pub fn set_id(raw: &str, field: &str) -> Result<SetId, Invalid> {
+    uuid(raw, field).map(SetId::from_uuid)
+}
+
+/**
+ * An activity ID from the argument named `field`.
+ *
+ * # Errors
+ *
+ * [`Invalid`] at `field` if it isn't a UUID.
+ */
+pub fn activity_id(raw: &str, field: &str) -> Result<ActivityId, Invalid> {
+    uuid(raw, field).map(ActivityId::from_uuid)
 }

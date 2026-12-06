@@ -5,7 +5,7 @@ use gymos_domain::{
 };
 
 use crate::command::{CommandId, CommandOutcome};
-use crate::error::{EngineError, Missing};
+use crate::error::EngineError;
 use crate::gymos::GymOs;
 use crate::load;
 use crate::ports::{IdGen, Ports, WriteTx};
@@ -17,8 +17,8 @@ use crate::ports::{IdGen, Ports, WriteTx};
  *
  * This only adds. It is not an update: logging the same values again adds
  * a second set (under a new [`CommandId`]), and an existing set is never
- * changed. Editing and deleting sets are separate commands, planned with
- * records.
+ * changed. [`EditSet`](crate::EditSet) and [`DeleteSet`](crate::DeleteSet)
+ * correct one.
  */
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogSet {
@@ -51,13 +51,7 @@ pub(super) fn run<P: Ports>(
             note: command.note,
         };
         let set_id = set.id;
-        session
-            .entry_mut(command.entry)
-            .ok_or(EngineError::NotFound(Missing::Entry {
-                session: command.session,
-                entry: command.entry,
-            }))?
-            .push_set(set)?;
+        load::entry_mut(&mut session, command.entry)?.push_set(set)?;
         tx.save_session(&session)?;
         Ok(CommandOutcome::SetLogged(set_id))
     })

@@ -11,17 +11,33 @@
 
 mod add_exercise;
 mod create_exercise;
+mod delete_activity;
+mod delete_session;
+mod delete_set;
+mod edit_activity;
+mod edit_set;
 mod finish_session;
+mod log_activity;
 mod log_set;
+mod remove_exercise;
 mod set_deload;
 mod start_session;
+mod update_exercise;
 
 pub use add_exercise::AddExercise;
 pub use create_exercise::CreateExercise;
+pub use delete_activity::DeleteActivity;
+pub use delete_session::DeleteSession;
+pub use delete_set::DeleteSet;
+pub use edit_activity::EditActivity;
+pub use edit_set::EditSet;
 pub use finish_session::FinishSession;
+pub use log_activity::LogActivity;
 pub use log_set::LogSet;
+pub use remove_exercise::RemoveExercise;
 pub use set_deload::SetDeload;
 pub use start_session::StartSession;
+pub use update_exercise::UpdateExercise;
 
 use crate::command::{Command, CommandId, CommandKind, CommandOutcome};
 use crate::error::EngineError;
@@ -40,6 +56,14 @@ pub(crate) fn execute<P: Ports>(
         CommandKind::LogSet(c) => log_set::run(os, command.id, c),
         CommandKind::FinishSession(c) => finish_session::run(os, command.id, c),
         CommandKind::SetDeload(c) => set_deload::run(os, command.id, c),
+        CommandKind::EditSet(c) => edit_set::run(os, command.id, c),
+        CommandKind::DeleteSet(c) => delete_set::run(os, command.id, c),
+        CommandKind::RemoveExercise(c) => remove_exercise::run(os, command.id, c),
+        CommandKind::DeleteSession(c) => delete_session::run(os, command.id, c),
+        CommandKind::UpdateExercise(c) => update_exercise::run(os, command.id, c),
+        CommandKind::LogActivity(c) => log_activity::run(os, command.id, c),
+        CommandKind::EditActivity(c) => edit_activity::run(os, command.id, c),
+        CommandKind::DeleteActivity(c) => delete_activity::run(os, command.id, c),
     }
 }
 

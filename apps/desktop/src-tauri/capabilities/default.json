@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: exactly the GymOs commands the UI calls (PROMPT-4 §6.3), and nothing from Tauri's core or any plugin.",
+  "description": "The main window: exactly the GymOs commands the UI calls, and nothing from Tauri's core or any plugin.",
   "windows": ["main"],
   "permissions": [
     "allow-startup-status",
@@ -14,6 +14,16 @@
     "allow-finish-session",
     "allow-get-session",
     "allow-list-sessions",
-    "allow-session-verdicts"
+    "allow-session-verdicts",
+    "allow-edit-set",
+    "allow-delete-set",
+    "allow-remove-exercise",
+    "allow-delete-session",
+    "allow-update-exercise",
+    "allow-last-time",
+    "allow-log-run",
+    "allow-edit-run",
+    "allow-delete-run",
+    "allow-list-runs"
   ]
 }

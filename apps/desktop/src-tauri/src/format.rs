@@ -32,6 +32,16 @@ pub(crate) fn hundredths(value: u128) -> String {
     }
 }
 
+/** Seconds as a clock reads them: `"8:03"`, `"1:45:00"`. */
+pub(crate) fn duration(seconds: u64) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours == 0 {
+        format!("{minutes}:{seconds:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    }
+}
+
 /** An e1RM in `unit`, to two decimals: `"126.67"`. */
 pub(crate) fn e1rm(e1rm: E1rm, unit: WeightUnit) -> String {
     let kilograms = e1rm.kilograms();

@@ -13,7 +13,9 @@ use core::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gymos_domain::{Exercise, ExerciseId, Session, SessionId, Timestamp};
+use gymos_domain::{
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionId, Timestamp,
+};
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, Store, WriteTx,
 };
@@ -23,6 +25,7 @@ use gymos_engine::{
 pub struct FakeState {
     exercises: BTreeMap<ExerciseId, Exercise>,
     sessions: BTreeMap<SessionId, Session>,
+    activities: BTreeMap<ActivityId, Activity>,
     applied: BTreeMap<CommandId, CommandOutcome>,
 }
 
@@ -35,6 +38,11 @@ impl FakeState {
     /** Every stored session, by ID. */
     pub const fn sessions(&self) -> &BTreeMap<SessionId, Session> {
         &self.sessions
+    }
+
+    /** Every stored activity, by ID. */
+    pub const fn activities(&self) -> &BTreeMap<ActivityId, Activity> {
+        &self.activities
     }
 
     /** Every command recorded as applied, with its outcome. */
@@ -79,6 +87,26 @@ impl FakeState {
         headers.sort_by_key(|h| Reverse(key(h.started_at, h.id)));
         headers.truncate(usize::from(limit));
         headers
+    }
+
+    /** The same order as [`Self::sessions_page`], for one kind. */
+    fn activities_page(
+        &self,
+        kind: ActivityKind,
+        before: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Vec<Activity> {
+        let key = |a: &Activity| (a.started_at().unix_millis(), a.id());
+        let before = before.map(|(at, id)| (at.unix_millis(), id));
+        let mut page: Vec<Activity> = self
+            .activities
+            .values()
+            .filter(|a| a.kind() == kind && before.is_none_or(|before| key(a) < before))
+            .cloned()
+            .collect();
+        page.sort_by_key(|a| Reverse(key(a)));
+        page.truncate(usize::from(limit));
+        page
     }
 }
 
@@ -174,6 +202,19 @@ impl ReadTx for FakeRead<'_> {
     ) -> Result<Vec<SessionHeader>, RepoError> {
         Ok(self.state.sessions_page(before, limit))
     }
+
+    fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
+        Ok(self.state.activities.get(&id).cloned())
+    }
+
+    fn activities_page(
+        &self,
+        kind: ActivityKind,
+        before: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Result<Vec<Activity>, RepoError> {
+        Ok(self.state.activities_page(kind, before, limit))
+    }
 }
 
 impl ReadTx for FakeWrite {
@@ -200,6 +241,19 @@ impl ReadTx for FakeWrite {
     ) -> Result<Vec<SessionHeader>, RepoError> {
         Ok(self.state.sessions_page(before, limit))
     }
+
+    fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
+        Ok(self.state.activities.get(&id).cloned())
+    }
+
+    fn activities_page(
+        &self,
+        kind: ActivityKind,
+        before: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Result<Vec<Activity>, RepoError> {
+        Ok(self.state.activities_page(kind, before, limit))
+    }
 }
 
 impl WriteTx for FakeWrite {
@@ -223,6 +277,23 @@ impl WriteTx for FakeWrite {
 
     fn save_session(&mut self, session: &Session) -> Result<(), RepoError> {
         self.state.sessions.insert(session.id(), session.clone());
+        Ok(())
+    }
+
+    fn delete_session(&mut self, session: SessionId) -> Result<(), RepoError> {
+        self.state.sessions.remove(&session);
+        Ok(())
+    }
+
+    fn save_activity(&mut self, activity: &Activity) -> Result<(), RepoError> {
+        self.state
+            .activities
+            .insert(activity.id(), activity.clone());
+        Ok(())
+    }
+
+    fn delete_activity(&mut self, activity: ActivityId) -> Result<(), RepoError> {
+        self.state.activities.remove(&activity);
         Ok(())
     }
 }

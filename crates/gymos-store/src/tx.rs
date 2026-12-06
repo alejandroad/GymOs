@@ -12,7 +12,9 @@
 
 use core::fmt;
 
-use gymos_domain::{Exercise, ExerciseId, Session, SessionId, Timestamp};
+use gymos_domain::{
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionId, Timestamp,
+};
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, Store, WriteTx,
 };
@@ -101,6 +103,19 @@ impl ReadTx for SqliteRead<'_> {
     ) -> Result<Vec<SessionHeader>, RepoError> {
         rows::sessions_page(self.conn, before, limit)
     }
+
+    fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
+        rows::load_activity(self.conn, id)
+    }
+
+    fn activities_page(
+        &self,
+        kind: ActivityKind,
+        before: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Result<Vec<Activity>, RepoError> {
+        rows::activities_page(self.conn, kind, before, limit)
+    }
 }
 
 impl ReadTx for SqliteWrite<'_> {
@@ -127,6 +142,19 @@ impl ReadTx for SqliteWrite<'_> {
     ) -> Result<Vec<SessionHeader>, RepoError> {
         rows::sessions_page(self.conn, before, limit)
     }
+
+    fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
+        rows::load_activity(self.conn, id)
+    }
+
+    fn activities_page(
+        &self,
+        kind: ActivityKind,
+        before: Option<(Timestamp, ActivityId)>,
+        limit: u16,
+    ) -> Result<Vec<Activity>, RepoError> {
+        rows::activities_page(self.conn, kind, before, limit)
+    }
 }
 
 impl WriteTx for SqliteWrite<'_> {
@@ -148,5 +176,17 @@ impl WriteTx for SqliteWrite<'_> {
 
     fn save_session(&mut self, session: &Session) -> Result<(), RepoError> {
         rows::save_session(self.conn, session)
+    }
+
+    fn delete_session(&mut self, session: SessionId) -> Result<(), RepoError> {
+        rows::delete_session(self.conn, session)
+    }
+
+    fn save_activity(&mut self, activity: &Activity) -> Result<(), RepoError> {
+        rows::save_activity(self.conn, activity)
+    }
+
+    fn delete_activity(&mut self, activity: ActivityId) -> Result<(), RepoError> {
+        rows::delete_activity(self.conn, activity)
     }
 }

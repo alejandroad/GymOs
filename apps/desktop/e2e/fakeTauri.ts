@@ -28,6 +28,7 @@ export function installFakeTauri(): void {
   const at = { utcMs: 1_795_440_600_000, offsetMin: -360 };
   const exercises: Json[] = [];
   const sessions = new Map<string, FakeSession>();
+  const runs: Json[] = [];
   const writes: [string, string][] = [];
   let counter = 0;
   const nextId = (): string => {
@@ -41,6 +42,14 @@ export function installFakeTauri(): void {
       throw notFound("SESSION_NOT_FOUND");
     }
     return session;
+  };
+
+  const entryOf = (args: Json): FakeEntry => {
+    const entry = find(args["session"]).entries.find((e) => e.id === args["entry"]);
+    if (entry === undefined) {
+      throw notFound("ENTRY_NOT_FOUND");
+    }
+    return entry;
   };
 
   const handlers: Record<string, (args: Json) => unknown> = {
@@ -79,12 +88,32 @@ export function installFakeTauri(): void {
       return id;
     },
     log_set: (args) => {
-      const entry = find(args["session"]).entries.find((e) => e.id === args["entry"]);
-      if (entry === undefined) {
-        throw notFound("ENTRY_NOT_FOUND");
-      }
       const id = nextId();
-      entry.sets.push({ id, ...(args["set"] as Json) });
+      entryOf(args).sets.push({ id, ...(args["set"] as Json) });
+      return id;
+    },
+    edit_set: (args) => {
+      const entry = entryOf(args);
+      entry.sets = entry.sets.map((s) => (s.id === args["set"] ? { id: s.id, ...(args["values"] as Json) } : s));
+      return null;
+    },
+    delete_set: (args) => {
+      const entry = entryOf(args);
+      entry.sets = entry.sets.filter((s) => s.id !== args["set"]);
+      return null;
+    },
+    last_time: () => null,
+    list_runs: () => ({ runs, next: null }),
+    log_run: (args) => {
+      const id = nextId();
+      const run = args["run"] as Json;
+      /* Five kilometres, whatever was typed: Rust formats the real values. */
+      const distance = run["distance"] && {
+        millimetres: 5_000_000,
+        km: { distance: "5", pace: "5:00" },
+        mi: { distance: "3.11", pace: "8:03" },
+      };
+      runs.unshift({ ...run, id, startedAt: args["startedAt"] ?? at, distance });
       return id;
     },
     set_deload: (args) => {

@@ -7,7 +7,7 @@
  * Plain Rust with no imports, because `build.rs` includes it too.
  */
 
-/** Every command the UI may call, in the order of PROMPT-4 §6.3. */
+/** Every command the UI may call, in the order they were added. */
 pub const COMMANDS: &[&str] = &[
     "startup_status",
     "list_exercises",
@@ -20,4 +20,14 @@ pub const COMMANDS: &[&str] = &[
     "get_session",
     "list_sessions",
     "session_verdicts",
+    "edit_set",
+    "delete_set",
+    "remove_exercise",
+    "delete_session",
+    "update_exercise",
+    "last_time",
+    "log_run",
+    "edit_run",
+    "delete_run",
+    "list_runs",
 ];
