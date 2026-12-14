@@ -13,6 +13,8 @@ import {
   commands,
   type ExerciseChangesDto,
   type ExerciseDto,
+  type ExportedDto,
+  type ImportPreviewDto,
   type IpcError,
   type NewExerciseDto,
   type NewSessionDto,
@@ -89,6 +91,15 @@ export const reads = {
   },
 };
 
+/**
+ * Opens a dialog for a file. `null` if the user cancels it. Nothing in the
+ * database changes, so these take no command ID.
+ */
+export const files = {
+  exportArchive: (): Promise<Outcome<ExportedDto | null>> => settle(() => commands.exportArchive()),
+  previewImport: (): Promise<Outcome<ImportPreviewDto | null>> => settle(() => commands.previewImport()),
+};
+
 /** Writes: each takes the command ID of the action it belongs to. */
 export const writes = {
   createExercise: (commandId: string, exercise: NewExerciseDto): Promise<Outcome<string>> =>
@@ -133,6 +144,9 @@ export const writes = {
   ): Promise<Outcome<null>> => settle(() => commands.editRun(commandId, run, startedAt, values)),
   deleteRun: (commandId: string, run: string): Promise<Outcome<null>> =>
     settle(() => commands.deleteRun(commandId, run)),
+  /** `preview` is the number of the one the user confirmed. */
+  importArchive: (commandId: string, preview: number): Promise<Outcome<null>> =>
+    settle(() => commands.importArchive(commandId, preview)),
 };
 
 /**

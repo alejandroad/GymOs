@@ -33,8 +33,10 @@ mod command_names;
 mod commands;
 pub mod dto;
 pub mod error;
+pub mod files;
 mod format;
 pub mod handlers;
+pub mod pending;
 pub mod state;
 
 pub use command_names::COMMANDS;
@@ -106,6 +108,8 @@ pub fn run() {
     let context = tauri::generate_context!();
     let result = tauri::Builder::default()
         .plugin(log_plugin())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(pending::PendingImport::default())
         .invoke_handler(bindings.invoke_handler())
         .setup(|app| {
             let startup = match app.path().app_data_dir() {

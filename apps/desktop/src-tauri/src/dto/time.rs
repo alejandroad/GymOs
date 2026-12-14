@@ -52,3 +52,20 @@ impl TryFrom<TimestampDto> for Timestamp {
         Ok(Self::new(dto.utc_ms, offset))
     }
 }
+
+impl TimestampDto {
+    /**
+     * Reads a date the user entered, so its year must have four digits. A
+     * year such as 20226 is a slip of the finger, and once stored it would
+     * stop every export (DD-16). Dates read back from the database, such as
+     * a page's cursor, use `try_from`, which lets a stored one pass.
+     */
+    pub(crate) fn entered(self) -> Result<Timestamp, Invalid> {
+        let timestamp = Timestamp::try_from(self)?;
+        if timestamp.has_four_digit_year() {
+            Ok(timestamp)
+        } else {
+            Err(Invalid::new("utcMs", "a year outside 0000 to 9999"))
+        }
+    }
+}

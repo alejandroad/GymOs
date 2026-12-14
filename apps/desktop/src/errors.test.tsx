@@ -25,6 +25,12 @@ const RUST_CODES: ErrorCode[] = [
   "MOVING_EXCEEDS_ELAPSED",
   "MAX_HEART_RATE_BELOW_AVERAGE",
   "DETAIL_NOT_ALLOWED",
+  "ARCHIVE_INVALID",
+  "ARCHIVE_TOO_NEW",
+  "ARCHIVE_TOO_LARGE",
+  "ARCHIVE_CONFLICT",
+  "PREVIEW_OUTDATED",
+  "FILE_FAILED",
   "DATA_INCONSISTENT",
   "DATA_CORRUPT",
   "STORAGE_FAILED",
@@ -57,9 +63,16 @@ describe("error messages", () => {
     expect(fieldLabel("set.effort.reps")).toBe("the RIR");
     expect(fieldLabel("values.effort.reps")).toBe("the RIR");
     expect(fieldLabel("exercise.scheme.maxReps")).toBe("the rep range");
+    expect(fieldLabel("startedAt.utcMs")).toBe("the date");
     expect(fieldLabel("toString")).toBe("a value");
     expect(errorMessage(rustError("INVALID_INPUT", "exercise.name"))).toBe(
       "Check the name: that value isn't accepted.",
+    );
+  });
+
+  it("says where an ARCHIVE_INVALID is", () => {
+    expect(errorMessage(rustError("ARCHIVE_INVALID", "sessions[3].entries[0].exercise"))).toBe(
+      "That file isn't a valid GymOs archive, so nothing was imported. The problem is at sessions[3].entries[0].exercise.",
     );
   });
 

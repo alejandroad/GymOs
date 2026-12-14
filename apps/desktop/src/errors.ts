@@ -20,6 +20,12 @@ const MESSAGES = {
   MOVING_EXCEEDS_ELAPSED: "The moving time can't be longer than the total time.",
   MAX_HEART_RATE_BELOW_AVERAGE: "The maximum heart rate can't be lower than the average.",
   DETAIL_NOT_ALLOWED: "That detail doesn't fit this kind of activity.",
+  ARCHIVE_INVALID: "That file isn't a valid GymOs archive, so nothing was imported.",
+  ARCHIVE_TOO_NEW: "That file was saved by a newer version of GymOs. Update GymOs to import it.",
+  ARCHIVE_TOO_LARGE: "A GymOs archive can't be larger than 64 MB.",
+  ARCHIVE_CONFLICT: "Something in that file isn't the same as in GymOs, so nothing was imported. Open the file again to see what.",
+  PREVIEW_OUTDATED: "Your data changed after this preview, so nothing was imported. Open the file again.",
+  FILE_FAILED: "The file couldn't be read or written. Check that the folder is available, has space and lets you save there, then try again.",
   DATA_INCONSISTENT: "Some saved data doesn't fit together, so this can't be worked out.",
   DATA_CORRUPT: "Some saved data is damaged and can't be read. Restoring a backup may help.",
   STORAGE_FAILED: "Saving or reading your data failed. Try again.",
@@ -61,6 +67,7 @@ const FIELD_LABELS: ReadonlyMap<string, string> = new Map([
   ["minReps", "the rep range"],
   ["maxReps", "the rep range"],
   ["increment", "the load step"],
+  ["utcMs", "the date"],
   ["limit", "the page size"],
 ]);
 
@@ -77,6 +84,9 @@ export function fieldLabel(field: string): string {
 export function errorMessage(error: IpcError): string {
   if (error.code === "INVALID_INPUT" && error.field !== null) {
     return `Check ${fieldLabel(error.field)}: that value isn't accepted.`;
+  }
+  if (error.code === "ARCHIVE_INVALID" && error.field !== null) {
+    return `${MESSAGES.ARCHIVE_INVALID} The problem is at ${error.field}.`;
   }
   return MESSAGES[error.code];
 }

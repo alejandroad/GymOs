@@ -136,3 +136,32 @@ test("keeps keyboard focus in the question when a delete fails", async ({ page }
   await expect(question).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove Squat" })).toBeFocused();
 });
+
+test("saves a copy and finds it all here when opening it again", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Runs" }).click();
+  const form = page.getByRole("form", { name: "Log a run" });
+  await form.getByLabel("Time", { exact: true }).fill("25:00");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("list", { name: "Runs" }).getByRole("listitem")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Data" }).click();
+  const open = page.getByRole("button", { name: "Open a file…" });
+  await open.press("Enter");
+  await expect(open).toBeFocused();
+
+  await page.getByRole("button", { name: "Save a copy of everything" }).press("Enter");
+  const saved = page.getByRole("status");
+  await expect(saved).toHaveText(
+    "Saved 0 exercises, 0 sessions and 1 run or other activity to GymOs 2026-11-23.json.",
+  );
+  await expect(saved).toBeFocused();
+
+  await open.press("Enter");
+  const preview = page.getByRole("group", { name: /^GymOs 2026-11-23\.json, saved / });
+  await expect(preview).toContainText("1 already here");
+  await expect(preview).toContainText("There is nothing new to import.");
+  await expect(preview.getByRole("button", { name: "Import" })).toHaveCount(0);
+  await preview.getByRole("button", { name: "Close" }).press("Enter");
+  await expect(open).toBeFocused();
+});

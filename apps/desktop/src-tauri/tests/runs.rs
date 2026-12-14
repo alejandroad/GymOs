@@ -166,6 +166,27 @@ fn a_rejected_run_says_what_to_fix_and_stores_nothing() {
     assert_eq!(runs(&os), []);
 }
 
+/** One such run would stop every export: the format has four-digit years. */
+#[test]
+fn a_date_with_a_mistyped_year_is_refused() {
+    let os = os();
+    let id = handlers::log_run(&os, &cid(1), Some(MORNING), five_km()).unwrap();
+    let at = |utc_ms| TimestampDto {
+        utc_ms,
+        offset_min: 0,
+    };
+    /* 20226-12-01 and the first moment of the year 10000. */
+    for utc_ms in [576_131_097_600_000, 253_402_300_800_000] {
+        let expected = (ErrorCode::InvalidInput, Some("startedAt.utcMs".to_owned()));
+        let logged = handlers::log_run(&os, &cid(2), Some(at(utc_ms)), five_km());
+        assert_eq!(rejected(logged), expected);
+        let edited = handlers::edit_run(&os, &cid(3), &id, at(utc_ms), five_km());
+        assert_eq!(rejected(edited), expected);
+    }
+    assert_eq!(runs(&os).len(), 1);
+    handlers::edit_run(&os, &cid(4), &id, at(253_402_300_799_999), five_km()).unwrap();
+}
+
 #[test]
 fn a_deleted_run_is_gone() {
     let os = os();

@@ -34,6 +34,9 @@ export default defineConfig(
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/switch-exhaustiveness-check": "error",
+      // The dialog plugin replaces these with calls the UI has no permission
+      // for, and its `confirm()` returns a promise, which is always true (A-6).
+      "no-alert": "error",
       "no-restricted-syntax": [
         "error",
         {

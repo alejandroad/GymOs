@@ -18,10 +18,13 @@ use std::path::PathBuf;
 use gymos_desktop::error::{ErrorCode, IpcError, engine_code, open_code};
 use gymos_domain::progression::VerdictError;
 use gymos_domain::{
-    ActivityError, ActivityId, ActivityKind, ExerciseId, SessionError, SessionExerciseId,
+    ActivityError, ActivityId, ActivityKind, ExerciseId, Name, SessionError, SessionExerciseId,
     SessionId, SetId, TrackingMode, Uuid,
 };
-use gymos_engine::{DomainError, EngineError, Missing, RepoError};
+use gymos_engine::{
+    DomainError, EngineError, ImportError, ImportItem, Missing, RepoError, SnapshotPlace,
+    SnapshotProblem,
+};
 use gymos_store::OpenError;
 
 /** Detail that must never reach the UI: SQL, paths, IDs. */
@@ -67,6 +70,12 @@ fn every_engine_error() -> Vec<EngineError> {
         ActivityError::MaxHeartRateBelowAverage.into(),
         ActivityError::DistanceNotTracked(ActivityKind::Yoga).into(),
         ActivityError::SessionLinkNotAllowed(ActivityKind::Run).into(),
+        ImportError::Conflict(ImportItem::Exercise {
+            id: exercise,
+            name: Name::new("SECRET").unwrap(),
+        })
+        .into(),
+        ImportError::PreviewChanged.into(),
     ]
 }
 
@@ -103,6 +112,9 @@ const fn expected(error: &EngineError) -> ErrorCode {
         EngineError::Domain(DomainError::Activity(
             ActivityError::DistanceNotTracked(_) | ActivityError::SessionLinkNotAllowed(_),
         )) => ErrorCode::DetailNotAllowed,
+        EngineError::Import(ImportError::Invalid { .. }) => ErrorCode::ArchiveInvalid,
+        EngineError::Import(ImportError::Conflict(_)) => ErrorCode::ArchiveConflict,
+        EngineError::Import(ImportError::PreviewChanged) => ErrorCode::PreviewOutdated,
     }
 }
 
@@ -155,14 +167,66 @@ fn every_engine_error_maps_to_its_code() {
     let errors = every_engine_error();
     assert_eq!(
         errors.len(),
-        17,
-        "one per variant, nested variants included"
+        19,
+        "one per variant, nested variants included; an invalid archive has its own test"
     );
     for error in &errors {
         assert_eq!(engine_code(error), expected(error), "{error:?}");
         let ipc = IpcError::from(error);
         assert_eq!(ipc.code, expected(error));
         assert_leaks_nothing(&ipc, error);
+    }
+}
+
+/** An invalid archive is the one engine error with a field: where in the file. */
+#[test]
+fn an_invalid_archive_says_where_in_the_file() {
+    let entry = SnapshotPlace::Entry {
+        session: 3,
+        entry: 0,
+    };
+    let set = SnapshotPlace::Set {
+        session: 3,
+        entry: 0,
+        set: 2,
+    };
+    for (place, problem, path) in [
+        (
+            SnapshotPlace::Exercise(1),
+            SnapshotProblem::DuplicateId,
+            "exercises[1].id",
+        ),
+        (
+            SnapshotPlace::Session(4),
+            SnapshotProblem::DuplicateId,
+            "sessions[4].id",
+        ),
+        (
+            entry,
+            SnapshotProblem::MissingExercise,
+            "sessions[3].entries[0].exercise",
+        ),
+        (
+            entry,
+            SnapshotProblem::ModeMismatch,
+            "sessions[3].entries[0].mode",
+        ),
+        (
+            set,
+            SnapshotProblem::DuplicateId,
+            "sessions[3].entries[0].sets[2].id",
+        ),
+        (
+            SnapshotPlace::Activity(5),
+            SnapshotProblem::MissingSession,
+            "activities[5].linkedSession",
+        ),
+    ] {
+        let error = EngineError::from(ImportError::Invalid { place, problem });
+        let ipc = IpcError::from(&error);
+        assert_eq!(ipc.code, expected(&error));
+        assert_eq!(ipc.message, ipc.code.message());
+        assert_eq!(ipc.field.as_deref(), Some(path));
     }
 }
 
@@ -205,6 +269,12 @@ fn the_code_list_is_stable_on_the_wire() {
             "MOVING_EXCEEDS_ELAPSED",
             "MAX_HEART_RATE_BELOW_AVERAGE",
             "DETAIL_NOT_ALLOWED",
+            "ARCHIVE_INVALID",
+            "ARCHIVE_TOO_NEW",
+            "ARCHIVE_TOO_LARGE",
+            "ARCHIVE_CONFLICT",
+            "PREVIEW_OUTDATED",
+            "FILE_FAILED",
             "DATA_INCONSISTENT",
             "DATA_CORRUPT",
             "STORAGE_FAILED",

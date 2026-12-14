@@ -108,9 +108,11 @@ h3 {
   margin: 0;
 }
 
-/* Headings receive focus when a screen changes; they aren't controls. */
+/* These receive focus when a screen changes; they aren't controls. */
 h1:focus,
-h2:focus {
+h2:focus,
+h3:focus,
+[role="status"]:focus {
   outline: none;
 }
 
@@ -388,6 +390,24 @@ fieldset {
   display: block;
 }
 
+/* ---- data ---- */
+
+.counts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+
+.counts dt {
+  color: var(--muted);
+}
+
+.counts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- text and status ---- */
 
 .muted {
@@ -460,6 +480,7 @@ fieldset {
   font-weight: 600;
 }
 
+.path,
 .unavailable code {
   word-break: break-all;
 }

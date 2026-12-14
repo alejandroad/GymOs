@@ -213,6 +213,17 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
       );
       return null;
     },
+    exportArchive: () => ({
+      file: "GymOs 2026-11-23.json",
+      exercises: backend.exercises.length,
+      sessions: backend.sessions.size,
+      activities: backend.runs.length,
+    }),
+    previewImport: () => null,
+    importArchive: ({ commandId }) => {
+      backend.writes.push(["import_archive", commandId]);
+      return null;
+    },
     ...overrides,
   });
   return backend;

@@ -9,15 +9,19 @@
  * crashed app.
  */
 
-use tauri::State;
+use gymos_engine::Clock as _;
+use tauri::{Manager as _, State, WebviewWindow};
 
+use crate::adapters::SystemClock;
 use crate::dto::{
-    BaselineDto, ExerciseChangesDto, ExerciseDto, NewExerciseDto, NewSessionDto, NewSetDto,
-    RunCursorDto, RunPageDto, RunValuesDto, SessionCursorDto, SessionDto, SessionPageDto,
-    SessionVerdictsDto, TimestampDto,
+    BaselineDto, ExerciseChangesDto, ExerciseDto, ExportedDto, ImportPreviewDto, NewExerciseDto,
+    NewSessionDto, NewSetDto, RunCursorDto, RunPageDto, RunValuesDto, SessionCursorDto, SessionDto,
+    SessionPageDto, SessionVerdictsDto, TimestampDto,
 };
 use crate::error::{ErrorCode, IpcError};
+use crate::files::NativeDialogs;
 use crate::handlers;
+use crate::pending::PendingImport;
 use crate::state::{Startup, StartupStatusDto};
 
 /**
@@ -355,6 +359,55 @@ pub(crate) async fn list_runs(
     let app = startup.app()?;
     blocking("list_runs", move || {
         handlers::list_runs(&app, cursor, limit)
+    })
+    .await
+}
+
+/**
+ * Saves everything logged to a file the user picks; `null` if they cancel.
+ * The dialog waits on the blocking pool, where it can't freeze the window.
+ */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn export_archive(
+    startup: State<'_, Startup>,
+    window: WebviewWindow,
+) -> Result<Option<ExportedDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("export_archive", move || {
+        handlers::export_archive(&app, &NativeDialogs(window), SystemClock::new().now())
+    })
+    .await
+}
+
+/** What importing a file the user picks would do; `null` if they cancel. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn preview_import(
+    startup: State<'_, Startup>,
+    window: WebviewWindow,
+) -> Result<Option<ImportPreviewDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("preview_import", move || {
+        let pending = window.state::<PendingImport>();
+        handlers::preview_import(&app, &NativeDialogs(window.clone()), &pending)
+    })
+    .await
+}
+
+/** Imports the file that `preview_import` called `preview`. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn import_archive(
+    startup: State<'_, Startup>,
+    window: WebviewWindow,
+    command_id: String,
+    preview: u32,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("import_archive", move || {
+        let pending = window.state::<PendingImport>();
+        handlers::import_archive(&app, &pending, &command_id, preview)
     })
     .await
 }
