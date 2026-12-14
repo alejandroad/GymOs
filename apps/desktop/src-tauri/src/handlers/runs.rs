@@ -26,7 +26,7 @@ pub fn log_run<P: Ports>(
     let parse = || {
         let id = dto::command_id(command_id)?;
         let started_at = started_at
-            .map(Timestamp::try_from)
+            .map(TimestampDto::entered)
             .transpose()
             .map_err(|e| e.within("startedAt"))?;
         let run = RunValues::try_from(run).map_err(|e| e.within("run"))?;
@@ -58,7 +58,7 @@ pub fn edit_run<P: Ports>(
     let parse = || {
         let id = dto::command_id(command_id)?;
         let activity = dto::activity_id(run, "run")?;
-        let started_at = Timestamp::try_from(started_at).map_err(|e| e.within("startedAt"))?;
+        let started_at = started_at.entered().map_err(|e| e.within("startedAt"))?;
         let values = RunValues::try_from(values).map_err(|e| e.within("values"))?;
         Ok::<_, dto::Invalid>((
             id,

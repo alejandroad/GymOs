@@ -52,6 +52,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::edit_run,
             commands::delete_run,
             commands::list_runs,
+            commands::export_archive,
+            commands::preview_import,
+            commands::import_archive,
         ])
         .error_handling(ErrorHandlingMode::Result)
         /* One TypeScript type per DTO. With phases, every type holding an

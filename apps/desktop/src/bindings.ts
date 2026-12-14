@@ -50,6 +50,17 @@ export const commands = {
 	deleteRun: (commandId: string, run: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("delete_run", { commandId, run }, options)),
 	/**  A page of runs, newest first.  */
 	listRuns: (cursor: RunCursorDto | null, limit: number, options?: InvokeOptions) => typedError<RunPageDto, IpcError>(__TAURI_INVOKE("list_runs", { cursor, limit }, options)),
+	/**
+	 * 
+	 *  * Saves everything logged to a file the user picks; `null` if they cancel.
+	 *  * The dialog waits on the blocking pool, where it can't freeze the window.
+	 *  
+	 */
+	exportArchive: (options?: InvokeOptions) => typedError<ExportedDto | null, IpcError>(__TAURI_INVOKE("export_archive", undefined, options)),
+	/**  What importing a file the user picks would do; `null` if they cancel.  */
+	previewImport: (options?: InvokeOptions) => typedError<ImportPreviewDto | null, IpcError>(__TAURI_INVOKE("preview_import", undefined, options)),
+	/**  Imports the file that `preview_import` called `preview`.  */
+	importArchive: (commandId: string, preview: number, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("import_archive", { commandId, preview }, options)),
 };
 
 /* Types */
@@ -204,6 +215,18 @@ export type ErrorCode =
 "MAX_HEART_RATE_BELOW_AVERAGE" | 
 /**  A detail that this kind of activity doesn't record.  */
 "DETAIL_NOT_ALLOWED" | 
+/**  An archive breaks a rule of the format; `field` says where, if it is known.  */
+"ARCHIVE_INVALID" | 
+/**  An archive from a newer version of GymOs.  */
+"ARCHIVE_TOO_NEW" | 
+/**  An archive over the size limit.  */
+"ARCHIVE_TOO_LARGE" | 
+/**  Something in an archive is stored with other values.  */
+"ARCHIVE_CONFLICT" | 
+/**  An import would no longer do what its preview said.  */
+"PREVIEW_OUTDATED" | 
+/**  The file the user picked couldn't be read or written.  */
+"FILE_FAILED" | 
 /**  Stored data doesn't fit together, so a verdict can't be computed.  */
 "DATA_INCONSISTENT" | 
 /**  Stored data can't be read back; the UI can offer a backup.  */
@@ -243,6 +266,28 @@ export type ExerciseDto = {
 	scheme: SchemeDto | null,
 };
 
+/**  A finished export.  */
+export type ExportedDto = {
+	/**  The name of the file, without its folder.  */
+	file: string,
+	/**  How many exercises it holds.  */
+	exercises: number,
+	/**  How many sessions it holds.  */
+	sessions: number,
+	/**  How many runs and other activities it holds.  */
+	activities: number,
+};
+
+/**  What would happen to one kind of item.  */
+export type ImportCountsDto = {
+	/**  Would be added.  */
+	new: number,
+	/**  Already here, exactly the same.  */
+	identical: number,
+	/**  Deleted here, so it would be skipped.  */
+	deleted: number,
+};
+
 /**  A file format GymOs can import.  */
 export type ImportFormatDto = 
 /**  Strong app CSV export.  */
@@ -254,6 +299,49 @@ export type ImportFormatDto =
 /**  Garmin Connect VO2 max report CSV.  */
 "garminVo2Max";
 
+/**  An item of the file, with what the user would recognise it by.  */
+export type ImportItemDto = 
+/**  An exercise.  */
+{ kind: "exercise"; 
+/**  Its name.  */
+name: string } | 
+/**  A session.  */
+{ kind: "session"; 
+/**  When it started.  */
+startedAt: TimestampDto; 
+/**  Its title.  */
+title: string | null } | 
+/**  A run.  */
+{ kind: "run"; 
+/**  When it started.  */
+startedAt: TimestampDto; 
+/**  Its title.  */
+title: string | null } | 
+/**  An activity of any other kind.  */
+{ kind: "activity"; 
+/**  When it started.  */
+startedAt: TimestampDto; 
+/**  Its title.  */
+title: string | null };
+
+/**  What importing a file would do. Nothing has been written yet.  */
+export type ImportPreviewDto = {
+	/**  Names this preview when the user confirms it.  */
+	preview: number,
+	/**  The name of the file, without its folder.  */
+	file: string,
+	/**  When the file was written.  */
+	exportedAt: TimestampDto,
+	/**  What would happen to its exercises.  */
+	exercises: ImportCountsDto,
+	/**  What would happen to its sessions.  */
+	sessions: ImportCountsDto,
+	/**  What would happen to its runs and other activities.  */
+	activities: ImportCountsDto,
+	/**  The first item that differs from the one stored here. If set, nothing can be imported.  */
+	conflict: ImportItemDto | null,
+};
+
 /**  An error as the UI receives it.  */
 export type IpcError = {
 	/**  What went wrong.  */
@@ -263,7 +351,9 @@ export type IpcError = {
 	/**
 	 * 
 	 *      * For `INVALID_INPUT`, the path of the rejected value in camelCase,
-	 *      * such as `set.metrics.reps`. `None` for every other code.
+	 *      * such as `set.metrics.reps`. For `ARCHIVE_INVALID`, its path in the
+	 *      * file, such as `sessions[3].entries[0].exercise`, if it has one.
+	 *      * `None` for every other code.
 	 *      
 	 */
 	field: string | null,
@@ -811,6 +901,9 @@ export type MockCommandHandlers = {
     editRun: (args: { commandId: string; run: string; startedAt: TimestampDto; values: RunValuesDto }) => null | Promise<null>,
     deleteRun: (args: { commandId: string; run: string }) => null | Promise<null>,
     listRuns: (args: { cursor: RunCursorDto | null; limit: number }) => RunPageDto | Promise<RunPageDto>,
+    exportArchive: () => ExportedDto | null | Promise<ExportedDto | null>,
+    previewImport: () => ImportPreviewDto | null | Promise<ImportPreviewDto | null>,
+    importArchive: (args: { commandId: string; preview: number }) => null | Promise<null>,
 };
 
 /**
@@ -858,6 +951,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "edit_run": return mockCommandHandler(mockHandlers.editRun, "edit_run", args);
             case "delete_run": return mockCommandHandler(mockHandlers.deleteRun, "delete_run", args);
             case "list_runs": return mockCommandHandler(mockHandlers.listRuns, "list_runs", args);
+            case "export_archive": return mockCommandHandler(mockHandlers.exportArchive, "export_archive", args);
+            case "preview_import": return mockCommandHandler(mockHandlers.previewImport, "preview_import", args);
+            case "import_archive": return mockCommandHandler(mockHandlers.importArchive, "import_archive", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

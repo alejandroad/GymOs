@@ -9,12 +9,14 @@
  * detail is still known, and only the stable code crosses to the UI.
  */
 
+mod archive;
 mod corrections;
 mod exercises;
 mod runs;
 mod sessions;
 mod verdicts;
 
+pub use archive::{export_archive, import_archive, preview_import};
 pub use corrections::{delete_session, delete_set, edit_set, remove_exercise};
 pub use exercises::{create_exercise, list_exercises, update_exercise};
 pub use runs::{delete_run, edit_run, list_runs, log_run};

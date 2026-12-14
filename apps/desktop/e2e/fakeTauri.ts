@@ -30,6 +30,7 @@ export function installFakeTauri(): void {
   const sessions = new Map<string, FakeSession>();
   const runs: Json[] = [];
   const writes: [string, string][] = [];
+  let exported: { exercises: number; sessions: number; activities: number } | null = null;
   let counter = 0;
   const nextId = (): string => {
     counter += 1;
@@ -115,6 +116,28 @@ export function installFakeTauri(): void {
       };
       runs.unshift({ ...run, id, startedAt: args["startedAt"] ?? at, distance });
       return id;
+    },
+    /* The dialogs answer at once. The file is whatever was exported last, so
+     * opening it again finds everything already here. */
+    export_archive: () => {
+      const saved = { exercises: exercises.length, sessions: sessions.size, activities: runs.length };
+      exported = saved;
+      return { file: "GymOs 2026-11-23.json", ...saved };
+    },
+    preview_import: () => {
+      if (exported === null) {
+        return null;
+      }
+      const here = (identical: number) => ({ new: 0, identical, deleted: 0 });
+      return {
+        preview: 1,
+        file: "GymOs 2026-11-23.json",
+        exportedAt: at,
+        exercises: here(exported.exercises),
+        sessions: here(exported.sessions),
+        activities: here(exported.activities),
+        conflict: null,
+      };
     },
     set_deload: (args) => {
       find(args["session"]).deload = args["deload"] === true;

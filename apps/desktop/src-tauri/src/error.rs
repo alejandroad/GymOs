@@ -12,9 +12,12 @@
  * given a code.
  */
 
+use gymos_archive::ArchiveError;
 use gymos_domain::progression::VerdictError;
 use gymos_domain::{ActivityError, SessionError};
-use gymos_engine::{DomainError, EngineError, Missing, RepoError};
+use gymos_engine::{
+    DomainError, EngineError, ImportError, Missing, RepoError, SnapshotPlace, SnapshotProblem,
+};
 use gymos_store::OpenError;
 use serde::Serialize;
 use specta::Type;
@@ -47,6 +50,18 @@ pub enum ErrorCode {
     MaxHeartRateBelowAverage,
     /** A detail that this kind of activity doesn't record. */
     DetailNotAllowed,
+    /** An archive breaks a rule of the format; `field` says where, if it is known. */
+    ArchiveInvalid,
+    /** An archive from a newer version of GymOs. */
+    ArchiveTooNew,
+    /** An archive over the size limit. */
+    ArchiveTooLarge,
+    /** Something in an archive is stored with other values. */
+    ArchiveConflict,
+    /** An import would no longer do what its preview said. */
+    PreviewOutdated,
+    /** The file the user picked couldn't be read or written. */
+    FileFailed,
     /** Stored data doesn't fit together, so a verdict can't be computed. */
     DataInconsistent,
     /** Stored data can't be read back; the UI can offer a backup. */
@@ -63,7 +78,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /** Every code, in declaration order. */
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 24] = [
         Self::InvalidInput,
         Self::ExerciseNotFound,
         Self::SessionNotFound,
@@ -76,6 +91,12 @@ impl ErrorCode {
         Self::MovingExceedsElapsed,
         Self::MaxHeartRateBelowAverage,
         Self::DetailNotAllowed,
+        Self::ArchiveInvalid,
+        Self::ArchiveTooNew,
+        Self::ArchiveTooLarge,
+        Self::ArchiveConflict,
+        Self::PreviewOutdated,
+        Self::FileFailed,
         Self::DataInconsistent,
         Self::DataCorrupt,
         Self::StorageFailed,
@@ -102,6 +123,12 @@ impl ErrorCode {
             Self::MovingExceedsElapsed => "Moving time can't exceed the total time.",
             Self::MaxHeartRateBelowAverage => "The maximum heart rate can't be below the average.",
             Self::DetailNotAllowed => "That detail doesn't fit this kind of activity.",
+            Self::ArchiveInvalid => "That file isn't a valid GymOs archive.",
+            Self::ArchiveTooNew => "That file was created by a newer version of GymOs.",
+            Self::ArchiveTooLarge => "That file is larger than an archive can be.",
+            Self::ArchiveConflict => "Something in that archive differs from the stored data.",
+            Self::PreviewOutdated => "The data changed after the import was previewed.",
+            Self::FileFailed => "Reading or writing the file failed.",
             Self::DataInconsistent => "Stored data doesn't fit together.",
             Self::DataCorrupt => "Some stored data is damaged and can't be read.",
             Self::StorageFailed => "Reading or saving data failed.",
@@ -122,7 +149,9 @@ pub struct IpcError {
     pub message: String,
     /**
      * For `INVALID_INPUT`, the path of the rejected value in camelCase,
-     * such as `set.metrics.reps`. `None` for every other code.
+     * such as `set.metrics.reps`. For `ARCHIVE_INVALID`, its path in the
+     * file, such as `sessions[3].entries[0].exercise`, if it has one.
+     * `None` for every other code.
      */
     pub field: Option<String>,
 }
@@ -142,6 +171,14 @@ impl IpcError {
         Self {
             field: Some(field.into()),
             ..Self::new(ErrorCode::InvalidInput)
+        }
+    }
+
+    /** `ARCHIVE_INVALID` for the value at `path` in the file. */
+    pub fn archive_invalid(path: impl Into<String>) -> Self {
+        Self {
+            field: Some(path.into()),
+            ..Self::new(ErrorCode::ArchiveInvalid)
         }
     }
 }
@@ -183,7 +220,35 @@ pub const fn engine_code(error: &EngineError) -> ErrorCode {
         EngineError::NotFound(Missing::Entry { .. }) => ErrorCode::EntryNotFound,
         EngineError::NotFound(Missing::Set { .. }) => ErrorCode::SetNotFound,
         EngineError::NotFound(Missing::Activity(_)) => ErrorCode::ActivityNotFound,
+        EngineError::Import(ImportError::Invalid { .. }) => ErrorCode::ArchiveInvalid,
+        EngineError::Import(ImportError::Conflict(_)) => ErrorCode::ArchiveConflict,
+        EngineError::Import(ImportError::PreviewChanged) => ErrorCode::PreviewOutdated,
     }
+}
+
+/**
+ * Where a snapshot's problem is in the file it was read from, in the form
+ * `gymos-archive` uses. Decoding keeps the file's order, so positions match.
+ */
+fn archive_path(place: SnapshotPlace, problem: SnapshotProblem) -> String {
+    let item = match place {
+        SnapshotPlace::Exercise(n) => format!("exercises[{n}]"),
+        SnapshotPlace::Session(n) => format!("sessions[{n}]"),
+        SnapshotPlace::Entry { session, entry } => format!("sessions[{session}].entries[{entry}]"),
+        SnapshotPlace::Set {
+            session,
+            entry,
+            set,
+        } => format!("sessions[{session}].entries[{entry}].sets[{set}]"),
+        SnapshotPlace::Activity(n) => format!("activities[{n}]"),
+    };
+    let field = match problem {
+        SnapshotProblem::DuplicateId => "id",
+        SnapshotProblem::MissingExercise => "exercise",
+        SnapshotProblem::ModeMismatch => "mode",
+        SnapshotProblem::MissingSession => "linkedSession",
+    };
+    format!("{item}.{field}")
 }
 
 /** The code for a failure to open the database at startup (T-8). */
@@ -204,7 +269,21 @@ pub const fn open_code(error: &OpenError) -> ErrorCode {
 
 impl From<&EngineError> for IpcError {
     fn from(error: &EngineError) -> Self {
+        if let EngineError::Import(ImportError::Invalid { place, problem }) = *error {
+            return Self::archive_invalid(archive_path(place, problem));
+        }
         Self::new(engine_code(error))
+    }
+}
+
+impl From<&ArchiveError> for IpcError {
+    fn from(error: &ArchiveError) -> Self {
+        match error {
+            ArchiveError::TooLarge => Self::new(ErrorCode::ArchiveTooLarge),
+            ArchiveError::TooNew { .. } => Self::new(ErrorCode::ArchiveTooNew),
+            ArchiveError::Malformed { .. } => Self::new(ErrorCode::ArchiveInvalid),
+            ArchiveError::Invalid { path, .. } => Self::archive_invalid(path),
+        }
     }
 }
 
@@ -227,7 +306,8 @@ pub(crate) fn report(command: &str, error: &EngineError) -> IpcError {
             log::error!("{command}: {:?}: {error}", mapped.code);
         }
         EngineError::Domain(DomainError::Session(_) | DomainError::Activity(_))
-        | EngineError::NotFound(_) => {
+        | EngineError::NotFound(_)
+        | EngineError::Import(_) => {
             log::info!("{command}: {:?}: {error}", mapped.code);
         }
     }

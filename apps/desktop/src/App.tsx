@@ -1,21 +1,24 @@
 /**
- * The app: checks startup first (T-8), then four screens: log a session,
- * runs, the exercise catalog, and history.
+ * The app: checks startup first (T-8), then five screens: log a session,
+ * runs, the exercise catalog, history, and the data itself.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExerciseDto, IpcError, StartupStatusDto } from "./bindings";
 import { ErrorNotice } from "./ErrorNotice";
 import { reads } from "./ipc";
+import { Data } from "./screens/Data";
 import { Exercises } from "./screens/Exercises";
 import { History } from "./screens/History";
 import { Runs } from "./screens/Runs";
 import { ActiveSession, Session } from "./screens/Session";
 import { Unavailable } from "./screens/Unavailable";
 
-type View = { kind: "session" } | { kind: "exercises" } | { kind: "runs" } | { kind: "history" } | { kind: "past"; session: string };
+type Tab = "session" | "runs" | "exercises" | "history" | "data";
 
-function Main() {
+type View = { kind: Tab } | { kind: "past"; session: string };
+
+function Main({ database }: { readonly database: string }) {
   const [view, setView] = useState<View>({ kind: "session" });
   /* The session being logged; `undefined` until the unfinished one is looked up. */
   const [active, setActive] = useState<string | null | undefined>(undefined);
@@ -27,19 +30,22 @@ function Main() {
     setListVersion((v) => v + 1);
   }, []);
 
-  /* A session left unfinished opens by itself. If it can't be looked up, a
-   * new one can still be started. */
+  /* Bumped when an import may have added a session that is still unfinished. */
+  const [imports, setImports] = useState(0);
+
+  /* A session left unfinished opens by itself, unless one is open already.
+   * If it can't be looked up, a new one can still be started. */
   useEffect(() => {
     const stale = new AbortController();
     void reads.unfinishedSession().then((found) => {
       if (!stale.signal.aborted) {
-        setActive(found.ok ? (found.value?.id ?? null) : null);
+        setActive((open) => (typeof open === "string" ? open : found.ok ? (found.value?.id ?? null) : null));
       }
     });
     return () => {
       stale.abort();
     };
-  }, []);
+  }, [imports]);
 
   /* When a screen closes itself, its focused button is gone: move focus to
    * the new screen's heading. Navigating by the menu leaves focus there. */
@@ -78,7 +84,7 @@ function Main() {
   }, [listVersion]);
 
   const names = useMemo(() => new Map(exercises?.map((e) => [e.id, e.name])), [exercises]);
-  const tab = (kind: "session" | "runs" | "exercises" | "history", label: string) => (
+  const tab = (kind: Tab, label: string) => (
     <button
       type="button"
       aria-current={view.kind === kind ? "page" : undefined}
@@ -98,6 +104,7 @@ function Main() {
         {tab("runs", "Runs")}
         {tab("exercises", "Exercises")}
         {tab("history", "History")}
+        {tab("data", "Data")}
       </nav>
       <div ref={screen} className="screen">
         {error !== null && <ErrorNotice error={error} onRetry={reloadExercises} />}
@@ -135,6 +142,18 @@ function Main() {
             }}
           />
         )}
+        {/* Only hidden, so that an export or import that is still running
+          * keeps its buttons disabled and its result is there on return.
+          * Last, so that the first heading is the visible screen's. */}
+        <div hidden={view.kind !== "data"}>
+          <Data
+            database={database}
+            onImported={() => {
+              reloadExercises();
+              setImports((n) => n + 1);
+            }}
+          />
+        </div>
       </div>
     </div>
   );
@@ -172,5 +191,5 @@ export function App() {
       <Unavailable error={status.error} database={status.database} backups={status.backups} schema={status.schema} />
     );
   }
-  return <Main />;
+  return <Main database={status.database} />;
 }

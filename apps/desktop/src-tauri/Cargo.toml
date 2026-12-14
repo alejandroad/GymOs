@@ -22,6 +22,7 @@ name = "gymos_desktop"
 tauri-build.workspace = true
 
 [dependencies]
+gymos-archive.workspace = true
 gymos-domain.workspace = true
 gymos-engine.workspace = true
 gymos-store.workspace = true
@@ -31,6 +32,7 @@ serde.workspace = true
 specta.workspace = true
 specta-typescript.workspace = true
 tauri.workspace = true
+tauri-plugin-dialog.workspace = true
 tauri-plugin-log.workspace = true
 tauri-specta.workspace = true
 # The shell is the only crate that generates IDs (DD-03): `v7` brings the

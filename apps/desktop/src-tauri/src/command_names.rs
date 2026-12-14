@@ -30,4 +30,7 @@ pub const COMMANDS: &[&str] = &[
     "edit_run",
     "delete_run",
     "list_runs",
+    "export_archive",
+    "preview_import",
+    "import_archive",
 ];
