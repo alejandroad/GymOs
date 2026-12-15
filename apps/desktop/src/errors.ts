@@ -13,7 +13,8 @@ const MESSAGES = {
   SESSION_NOT_FOUND: "That session no longer exists.",
   ENTRY_NOT_FOUND: "That exercise isn't part of this session.",
   SET_NOT_FOUND: "That set was already deleted.",
-  ENDS_BEFORE_START: "A session can't end before it starts. Check your computer's clock.",
+  ENDS_BEFORE_START: "A session can't end before it starts. Check both times.",
+  SESSION_NOT_FINISHED: "That session is still in progress, so it has no end to correct.",
   MODE_MISMATCH: "That set doesn't match how this exercise is tracked.",
   DUPLICATE_ENTRY: "That exercise entry is already in this session.",
   ACTIVITY_NOT_FOUND: "That run no longer exists.",
@@ -80,10 +81,17 @@ export function fieldLabel(field: string): string {
   return FIELD_LABELS.get(last) ?? "a value";
 }
 
+/** Why Rust refuses a time itself, not just part of it: it hasn't happened yet. */
+const FUTURE: ReadonlyMap<string, string> = new Map([
+  ["startedAt", "The start can't be in the future."],
+  ["endedAt", "The end can't be in the future."],
+]);
+
 /** The sentence to show for an error. */
 export function errorMessage(error: IpcError): string {
   if (error.code === "INVALID_INPUT" && error.field !== null) {
-    return `Check ${fieldLabel(error.field)}: that value isn't accepted.`;
+    const future = FUTURE.get(error.field.split(".").at(-1) ?? "");
+    return future ?? `Check ${fieldLabel(error.field)}: that value isn't accepted.`;
   }
   if (error.code === "ARCHIVE_INVALID" && error.field !== null) {
     return `${MESSAGES.ARCHIVE_INVALID} The problem is at ${error.field}.`;

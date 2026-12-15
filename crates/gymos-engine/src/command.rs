@@ -18,8 +18,8 @@
  * Adding and correcting are separate commands, so a retry can never turn
  * one into the other. [`LogSet`] always appends a new set; [`EditSet`] and
  * [`DeleteSet`] only touch a set that exists, and fail with `NotFound`
- * otherwise. [`RemoveExercise`], [`DeleteSession`] and [`UpdateExercise`]
- * correct the rest.
+ * otherwise. [`RemoveExercise`], [`EditSession`], [`DeleteSession`] and
+ * [`UpdateExercise`] correct the rest.
  *
  * Verdicts need nothing from a correction, since they are computed on read.
  * Records will be materialized (DD-14), so once they exist every correction
@@ -31,8 +31,9 @@ use core::fmt;
 use gymos_domain::{ActivityId, ExerciseId, SessionExerciseId, SessionId, SetId, Uuid};
 
 use crate::commands::{
-    AddExercise, CreateExercise, DeleteActivity, DeleteSession, DeleteSet, EditActivity, EditSet,
-    FinishSession, LogActivity, LogSet, RemoveExercise, SetDeload, StartSession, UpdateExercise,
+    AddExercise, CreateExercise, DeleteActivity, DeleteSession, DeleteSet, EditActivity,
+    EditSession, EditSet, FinishSession, ImportArchive, LogActivity, LogSet, RemoveExercise,
+    SetDeload, StartSession, UpdateExercise,
 };
 
 /** Identifies one command, so that applying it twice changes nothing. */
@@ -102,6 +103,8 @@ pub enum CommandKind {
     RemoveExercise(RemoveExercise),
     /** Removes a whole session. */
     DeleteSession(DeleteSession),
+    /** Corrects a session's title, note and times. */
+    EditSession(EditSession),
     /** Renames an exercise or changes its progression scheme. */
     UpdateExercise(UpdateExercise),
     /** Records a run, ride or any other activity. */
@@ -110,6 +113,8 @@ pub enum CommandKind {
     EditActivity(EditActivity),
     /** Removes a recorded activity. */
     DeleteActivity(DeleteActivity),
+    /** Adds what is new in an archive. */
+    ImportArchive(ImportArchive),
 }
 
 macro_rules! command_from {
@@ -133,10 +138,12 @@ command_from!(
     DeleteSet,
     RemoveExercise,
     DeleteSession,
+    EditSession,
     UpdateExercise,
     LogActivity,
     EditActivity,
-    DeleteActivity
+    DeleteActivity,
+    ImportArchive
 );
 
 /**
@@ -168,6 +175,8 @@ pub enum CommandOutcome {
     ExerciseRemoved,
     /** The session was removed. */
     SessionDeleted,
+    /** The session has the new title, note and times. */
+    SessionEdited,
     /** The exercise has the new name and scheme. */
     ExerciseUpdated,
     /** The activity was recorded with this ID. */
@@ -176,4 +185,9 @@ pub enum CommandOutcome {
     ActivityEdited,
     /** The activity was removed. */
     ActivityDeleted,
+    /**
+     * Everything new in the archive was added. How much that was is in the
+     * preview the command carried.
+     */
+    ArchiveImported,
 }

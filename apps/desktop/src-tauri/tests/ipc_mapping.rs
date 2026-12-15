@@ -42,6 +42,7 @@ fn every_engine_error() -> Vec<EngineError> {
     let set = SetId::from_uuid(id());
     vec![
         SessionError::EndsBeforeStart.into(),
+        SessionError::NotFinished.into(),
         SessionError::DuplicateEntry(entry).into(),
         SessionError::ModeMismatch {
             expected: TrackingMode::WeightReps,
@@ -84,6 +85,9 @@ const fn expected(error: &EngineError) -> ErrorCode {
     match error {
         EngineError::Domain(DomainError::Session(SessionError::EndsBeforeStart)) => {
             ErrorCode::EndsBeforeStart
+        }
+        EngineError::Domain(DomainError::Session(SessionError::NotFinished)) => {
+            ErrorCode::SessionNotFinished
         }
         EngineError::Domain(DomainError::Session(SessionError::ModeMismatch { .. })) => {
             ErrorCode::ModeMismatch
@@ -167,7 +171,7 @@ fn every_engine_error_maps_to_its_code() {
     let errors = every_engine_error();
     assert_eq!(
         errors.len(),
-        19,
+        20,
         "one per variant, nested variants included; an invalid archive has its own test"
     );
     for error in &errors {
@@ -263,6 +267,7 @@ fn the_code_list_is_stable_on_the_wire() {
             "ENTRY_NOT_FOUND",
             "SET_NOT_FOUND",
             "ENDS_BEFORE_START",
+            "SESSION_NOT_FINISHED",
             "MODE_MISMATCH",
             "DUPLICATE_ENTRY",
             "ACTIVITY_NOT_FOUND",

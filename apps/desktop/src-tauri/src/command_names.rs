@@ -25,7 +25,7 @@ pub const COMMANDS: &[&str] = &[
     "remove_exercise",
     "delete_session",
     "update_exercise",
-    "last_time",
+    "entry_guide",
     "log_run",
     "edit_run",
     "delete_run",
@@ -33,4 +33,6 @@ pub const COMMANDS: &[&str] = &[
     "export_archive",
     "preview_import",
     "import_archive",
+    "edit_session",
+    "unfinished_sessions",
 ];

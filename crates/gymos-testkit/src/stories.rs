@@ -17,9 +17,22 @@
     reason = "stories are tests: an unexpected error or outcome is a failed test"
 )]
 
+mod archive;
 mod corrections;
+mod guide;
 mod runs;
+mod sessions;
 
+pub use archive::{
+    a_link_to_a_deleted_session_is_no_link, a_new_summary_of_a_deleted_session_is_added_unlinked,
+    a_retried_import_replays, a_snapshot_names_only_what_exists,
+    an_activity_may_link_to_a_session_here, an_empty_gym_gets_everything_once,
+    an_entry_must_match_the_stored_exercise, an_export_holds_a_long_history_whole,
+    an_id_is_used_once_in_a_snapshot, an_import_adds_to_what_is_here,
+    an_import_never_revives_what_was_deleted, an_import_never_takes_ids_from_another_session,
+    an_imported_session_becomes_last_time, an_outdated_preview_is_refused,
+    every_count_of_a_preview_must_still_hold, one_difference_refuses_the_whole_import,
+};
 pub use corrections::{
     a_deleted_session_is_gone_everywhere, a_late_retry_never_revives_a_deleted_set,
     a_set_is_only_found_in_its_own_entry, an_edit_replaces_the_whole_set_in_place,
@@ -30,10 +43,20 @@ pub use corrections::{
     removing_the_baseline_entry_leaves_nothing_to_compare, simultaneous_edits_never_mix,
     updating_an_exercise_keeps_its_mode_and_history,
 };
-
+pub use guide::{
+    a_deload_and_a_first_time_have_nothing_to_beat, a_guide_needs_an_entry_of_the_session,
+    a_guided_workout_is_told_what_to_beat, a_target_needs_a_scheme, a_top_set_has_its_own_target,
+};
 pub use runs::{
     a_deleted_run_stays_deleted, a_run_just_finished_started_its_elapsed_time_ago,
     editing_a_run_replaces_its_values, runs_are_listed_newest_first,
+};
+pub use sessions::{
+    a_missing_session_cannot_be_repeated, a_refused_session_edit_changes_nothing,
+    a_repeated_session_can_have_its_own_title_and_day, a_retried_repeat_starts_one_session,
+    an_unfinished_session_from_the_past_is_found, editing_a_session_replaces_its_details_only,
+    finishing_can_remove_what_was_not_done, moving_a_start_swaps_which_session_is_last_time,
+    repeating_a_session_copies_its_exercises_and_title,
 };
 
 use gymos_domain::progression::{
@@ -59,6 +82,12 @@ const DAY: i64 = 86_400_000;
 
 fn lift<S: Store + Clone>(gym: &TestGym<S>, label: &str) -> ExerciseId {
     gym.create_exercise(label, TrackingMode::WeightReps, None)
+}
+
+/** Double progression over 6–8 reps, adding 2.5 kg. */
+fn double_progression() -> ProgressionScheme {
+    let range = RepRange::new(reps(6), reps(8)).expect("valid range");
+    ProgressionScheme::new(range, kg(2, 50)).expect("valid scheme")
 }
 
 fn template(n: u128) -> TemplateId {
@@ -92,6 +121,7 @@ fn log_at<S: Store + Clone>(
             template: None,
             title: None,
             source: Source::Manual,
+            repeat: None,
         })
         .expect("start succeeds");
     let CommandOutcome::SessionStarted(session) = outcome else {
@@ -107,6 +137,7 @@ fn log_at<S: Store + Clone>(
             started_at.unix_millis() + 3_600_000,
             started_at.offset(),
         )),
+        remove_empty: false,
     })
     .expect("finish succeeds");
     session
@@ -255,12 +286,8 @@ pub fn walking_skeleton_matches_golden_example_a<S: Store + Clone>(gym: &TestGym
 pub fn a_double_progression_cycle_reads_as_progress_until_it_stalls<S: Store + Clone>(
     gym: &TestGym<S>,
 ) {
-    let scheme = ProgressionScheme::new(
-        RepRange::new(reps(6), reps(8)).expect("valid range"),
-        kg(2, 50),
-    )
-    .expect("valid scheme");
-    let bench = gym.create_exercise("Bench Press", TrackingMode::WeightReps, Some(scheme));
+    let scheme = Some(double_progression());
+    let bench = gym.create_exercise("Bench Press", TrackingMode::WeightReps, scheme);
     let cycle: Vec<SessionId> = [
         (kg(100, 0), [6, 6, 6]),
         (kg(100, 0), [7, 6, 6]),
@@ -537,10 +564,10 @@ fn history_ids<S: Store + Clone>(gym: &TestGym<S>, limit: u16) -> Vec<SessionId>
             .os()
             .sessions_before(cursor, limit)
             .expect("a page is read");
-        ids.extend(page.iter().map(|h| h.id));
+        ids.extend(page.iter().map(|s| s.header.id));
         match page.last() {
             Some(last) if page.len() == usize::from(limit) => {
-                cursor = Some((last.started_at, last.id));
+                cursor = Some((last.header.started_at, last.header.id));
             }
             Some(_) | None => return ids,
         }
@@ -587,8 +614,8 @@ pub fn the_history_pages_newest_first_without_gaps<S: Store + Clone>(gym: &TestG
     gym.log_session(&plan());
     let next = gym
         .os()
-        .sessions_before(Some((last.started_at, last.id)), 2)
+        .sessions_before(Some((last.header.started_at, last.header.id)), 2)
         .expect("a page is read");
-    let next: Vec<SessionId> = next.iter().map(|h| h.id).collect();
+    let next: Vec<SessionId> = next.iter().map(|s| s.header.id).collect();
     assert_eq!(next, [monday, tie_second]);
 }

@@ -9,8 +9,8 @@
  *   write at most once and returns the first outcome again (DD-15, S-7).
  */
 import {
-  type BaselineDto,
   commands,
+  type EntryGuideDto,
   type ExerciseChangesDto,
   type ExerciseDto,
   type ExportedDto,
@@ -22,10 +22,11 @@ import {
   type RunCursorDto,
   type RunPageDto,
   type RunValuesDto,
+  type SessionChangesDto,
   type SessionCursorDto,
   type SessionDto,
-  type SessionHeaderDto,
   type SessionPageDto,
+  type SessionSummaryDto,
   type SessionVerdictsDto,
   type StartupStatusDto,
   type TimestampDto,
@@ -76,19 +77,12 @@ export const reads = {
     settle(() => commands.listSessions(cursor, limit)),
   sessionVerdicts: (session: string): Promise<Outcome<SessionVerdictsDto>> =>
     settle(() => commands.sessionVerdicts(session)),
-  lastTime: (session: string, entry: string): Promise<Outcome<BaselineDto | null>> =>
-    settle(() => commands.lastTime(session, entry)),
+  entryGuide: (session: string, entry: string): Promise<Outcome<EntryGuideDto>> =>
+    settle(() => commands.entryGuide(session, entry)),
   listRuns: (cursor: RunCursorDto | null, limit: number): Promise<Outcome<RunPageDto>> =>
     settle(() => commands.listRuns(cursor, limit)),
-  /** The newest session, if it was never finished. */
-  unfinishedSession: async (): Promise<Outcome<SessionHeaderDto | null>> => {
-    const page = await settle(() => commands.listSessions(null, 1));
-    if (!page.ok) {
-      return page;
-    }
-    const newest = page.value.sessions[0];
-    return { ok: true, value: newest?.endedAt === null ? newest : null };
-  },
+  /** Every session in progress, which may be older than a finished one. */
+  unfinishedSessions: (): Promise<Outcome<SessionSummaryDto[]>> => settle(() => commands.unfinishedSessions()),
 };
 
 /**
@@ -116,8 +110,11 @@ export const writes = {
   ): Promise<Outcome<string>> => settle(() => commands.logSet(commandId, session, entry, set)),
   setDeload: (commandId: string, session: string, deload: boolean): Promise<Outcome<null>> =>
     settle(() => commands.setDeload(commandId, session, deload)),
-  finishSession: (commandId: string, session: string): Promise<Outcome<null>> =>
-    settle(() => commands.finishSession(commandId, session)),
+  /** Without `endedAt`, it ends now. Exercises without sets are removed. */
+  finishSession: (commandId: string, session: string, endedAt: TimestampDto | null): Promise<Outcome<null>> =>
+    settle(() => commands.finishSession(commandId, session, endedAt)),
+  editSession: (commandId: string, session: string, changes: SessionChangesDto): Promise<Outcome<null>> =>
+    settle(() => commands.editSession(commandId, session, changes)),
   editSet: (
     commandId: string,
     session: string,

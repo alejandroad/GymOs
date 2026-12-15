@@ -172,10 +172,9 @@ fn last_time_is_the_baseline_the_verdict_will_use() {
     let (first, first_entry) = log_session(&os, 100, &bench, &[working(kg(100), 8)]);
     let (second, second_entry) = log_session(&os, 200, &bench, &[working(kg(100), 9)]);
 
-    assert_eq!(handlers::last_time(&os, &first, &first_entry), Ok(None));
-    let baseline = handlers::last_time(&os, &second, &second_entry)
-        .unwrap()
-        .unwrap();
+    let baseline = |session, entry| handlers::entry_guide(&os, session, entry).unwrap().baseline;
+    assert_eq!(baseline(&first, &first_entry), None);
+    let baseline = baseline(&second, &second_entry).unwrap();
     assert_eq!(
         (&baseline.session, &baseline.rule, &baseline.entry.sets),
         (&first, &BaselineRuleDto::SameExercise, &sets(&os, &first))
@@ -184,7 +183,7 @@ fn last_time_is_the_baseline_the_verdict_will_use() {
     assert_eq!(verdicts.entries[0].baseline.as_ref(), Some(&baseline));
 
     assert_eq!(
-        handlers::last_time(&os, &second, &first_entry)
+        handlers::entry_guide(&os, &second, &first_entry)
             .unwrap_err()
             .code,
         ErrorCode::EntryNotFound

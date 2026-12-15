@@ -1,13 +1,14 @@
 /** One logged set, with its corrections: edit in place, or delete. */
 import { type SubmitEvent, useState } from "react";
 
-import type { LoggedSetDto } from "../bindings";
+import type { LoggedSetDto, SetFeedbackDto } from "../bindings";
 import { DeleteButton } from "../DeleteButton";
 import { ErrorNotice } from "../ErrorNotice";
 import { formatEffort, formatMetrics, setTypeLabel } from "../format";
 import { action, writes } from "../ipc";
 import { useAction } from "../useAction";
 import { useReturnFocus } from "../useReturnFocus";
+import { feedbackLabel } from "./guideSentences";
 import { type SetDraft, toDraft, toSet } from "./setDraft";
 import { SetFields } from "./SetFields";
 
@@ -96,11 +97,15 @@ interface Props {
   /** Its place in the entry, from 1. */
   readonly number: number;
   readonly exerciseName: string;
+  /** How it compares with last time, if it can be said. */
+  readonly feedback: SetFeedbackDto | null;
   readonly onEdited: () => void;
+  /** A correction failed and was given up: it may have been applied. */
+  readonly onUnsure: () => void;
   readonly onDeleted: () => void;
 }
 
-export function SetRow({ session, entry, set, number, exerciseName, onEdited, onDeleted }: Props) {
+export function SetRow({ session, entry, set, number, exerciseName, feedback, onEdited, onUnsure, onDeleted }: Props) {
   const [editing, setEditing] = useState(false);
   const editButton = useReturnFocus<HTMLButtonElement>(editing);
   const draft = toDraft(set);
@@ -122,7 +127,7 @@ export function SetRow({ session, entry, set, number, exerciseName, onEdited, on
           onCancel={(unsure) => {
             setEditing(false);
             if (unsure) {
-              onEdited();
+              onUnsure();
             }
           }}
         />
@@ -135,6 +140,7 @@ export function SetRow({ session, entry, set, number, exerciseName, onEdited, on
       <span className="muted details">
         {set.setType !== "working" && <span className="badge">{setTypeLabel(set.setType)}</span>}
         {set.effort !== null && <span>{formatEffort(set.effort)}</span>}
+        {feedback !== null && <span className={`feedback feedback-${feedback.result}`}>{feedbackLabel(feedback)}</span>}
         {set.note !== null && <span className="note">{set.note}</span>}
       </span>
       {draft !== null && (
@@ -157,7 +163,7 @@ export function SetRow({ session, entry, set, number, exerciseName, onEdited, on
         target={set.id}
         send={(commandId) => writes.deleteSet(commandId, session, entry, set.id)}
         onDeleted={onDeleted}
-        onUnsure={onEdited}
+        onUnsure={onUnsure}
       />
     </li>
   );

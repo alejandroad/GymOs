@@ -175,8 +175,12 @@ fn a_date_with_a_mistyped_year_is_refused() {
         utc_ms,
         offset_min: 0,
     };
-    /* 20226-12-01 and the first moment of the year 10000. */
-    for utc_ms in [576_131_097_600_000, 253_402_300_800_000] {
+    /* 20226-12-01, the first moment of the year 10000, and the year 26. */
+    for utc_ms in [
+        576_131_097_600_000,
+        253_402_300_800_000,
+        -61_316_693_640_000,
+    ] {
         let expected = (ErrorCode::InvalidInput, Some("startedAt.utcMs".to_owned()));
         let logged = handlers::log_run(&os, &cid(2), Some(at(utc_ms)), five_km());
         assert_eq!(rejected(logged), expected);

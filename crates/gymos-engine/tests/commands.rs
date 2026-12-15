@@ -65,6 +65,7 @@ fn explicit_times_override_the_clock() {
             template: None,
             title: Some(name("Imported")),
             source: Source::Manual,
+            repeat: None,
         })
         .unwrap();
     let CommandOutcome::SessionStarted(session) = outcome else {
@@ -73,6 +74,7 @@ fn explicit_times_override_the_clock() {
     gym.run(FinishSession {
         session,
         ended_at: Some(at(4_000)),
+        remove_empty: false,
     })
     .unwrap();
     let state = gym.store().snapshot();
@@ -149,6 +151,7 @@ fn every_command_kind_is_idempotent() {
                 template: None,
                 title: None,
                 source: Source::Manual,
+                repeat: None,
             },
         ),
         Command::new(
@@ -174,6 +177,7 @@ fn every_command_kind_is_idempotent() {
             FinishSession {
                 session,
                 ended_at: None,
+                remove_empty: false,
             },
         ),
     ];
@@ -230,6 +234,7 @@ fn ending_before_the_start_is_refused() {
     let result = gym.run(FinishSession {
         session,
         ended_at: Some(at(0)),
+        remove_empty: false,
     });
     assert_eq!(
         result,
@@ -287,7 +292,8 @@ fn missing_entities_are_not_found_and_change_nothing() {
     assert_eq!(
         gym.run(FinishSession {
             session: nowhere,
-            ended_at: None
+            ended_at: None,
+            remove_empty: false,
         }),
         Err(EngineError::NotFound(Missing::Session(nowhere)))
     );

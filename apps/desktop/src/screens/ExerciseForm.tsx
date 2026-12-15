@@ -21,12 +21,16 @@ interface Draft {
   unit: WeightUnitDto;
 }
 
-/** Pounds by default (product D10). */
-const EMPTY: Draft = { name: "", withScheme: false, minReps: "6", maxReps: "8", increment: "5", unit: "lb" };
+/** Pounds by default (product D10), and double progression for a new exercise (product §3.2, DD-17). */
+const EMPTY: Draft = { name: "", withScheme: true, minReps: "6", maxReps: "8", increment: "5", unit: "lb" };
 
-function toDraft(exercise: ExerciseDto): Draft {
+/** The smallest usual step: two 2.5 lb plates, or two of 1.25 kg. */
+const STEP: Readonly<Record<WeightUnitDto, string>> = { lb: "5", kg: "2.5" };
+
+function toDraft(exercise: ExerciseDto, offered: WeightUnitDto | null): Draft {
   if (exercise.scheme === null) {
-    return { ...EMPTY, name: exercise.name };
+    const unit = offered ?? EMPTY.unit;
+    return { ...EMPTY, name: exercise.name, withScheme: offered !== null, increment: STEP[unit], unit };
   }
   const { minReps, maxReps, increment } = exercise.scheme;
   return {
@@ -62,14 +66,27 @@ interface Props<T> {
   readonly submitLabel: string;
   /** The exercise being changed, or `null` for a new one. */
   readonly exercise: ExerciseDto | null;
+  /** The name a new exercise starts with, if the user already typed one. */
+  readonly initialName?: string;
+  /** Opens an exercise without a scheme with one filled in, in this unit, because the user asked to set it. */
+  readonly offerScheme?: WeightUnitDto | null;
   readonly send: (commandId: string, values: ExerciseChangesDto) => Promise<Outcome<T>>;
   readonly onSaved: (value: T) => void;
   /** `unsure` if a save failed: it may still have been applied. */
   readonly onCancel?: (unsure: boolean) => void;
 }
 
-export function ExerciseForm<T>({ title, submitLabel, exercise, send, onSaved, onCancel }: Props<T>) {
-  const [draft, setDraft] = useState<Draft>(exercise === null ? EMPTY : toDraft(exercise));
+export function ExerciseForm<T>({
+  title,
+  submitLabel,
+  exercise,
+  initialName = "",
+  offerScheme = null,
+  send,
+  onSaved,
+  onCancel,
+}: Props<T>) {
+  const [draft, setDraft] = useState<Draft>(exercise === null ? { ...EMPTY, name: initialName.trim() } : toDraft(exercise, offerScheme));
   const [problem, setProblem] = useState<string | null>(null);
   const runner = useAction();
   const change = (changed: Partial<Draft>) => {

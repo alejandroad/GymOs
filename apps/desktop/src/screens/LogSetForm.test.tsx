@@ -7,27 +7,40 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { NewSetDto } from "../bindings";
-import type { StartingLoad } from "../session/setDraft";
-import { installFakeBackend, rustError } from "../test/fakeBackend";
+import type { LoadDto, LoggedSetDto, NewSetDto, SessionEntryDto } from "../bindings";
+import type { GuideState } from "../session/useGuide";
+import { installFakeBackend, noGuide, rustError } from "../test/fakeBackend";
 import { LogSetForm } from "./LogSetForm";
+
+const EMPTY_ENTRY: SessionEntryDto = { id: "entry-1", exercise: "bench", mode: "weightReps", note: null, sets: [] };
+
+function stored(id: string, load: LoadDto): LoggedSetDto {
+  return { id, setType: "working", metrics: { mode: "weightReps", load, reps: 8 }, effort: null, note: null };
+}
+
+/** A first time, read for the session as it is. */
+const NOTHING: GuideState = { kind: "ready", guide: noGuide("entry-1"), current: true };
 
 function renderForm() {
   const onLogged = vi.fn();
   render(
     <LogSetForm
       session="session-1"
-      entry="entry-1"
+      entry={EMPTY_ENTRY}
       exerciseName="Bench Press"
-      start={{ load: "", unit: "kg", previous: null }}
+      state={NOTHING}
+      targets
       onLogged={onLogged}
+      onUnsure={() => undefined}
+      onTargetsDone={() => undefined}
     />,
   );
   return onLogged;
 }
 
-async function logSet(load: string, reps: string) {
+async function logSet(load: string, reps: string, unit = "kg") {
   const user = userEvent.setup();
+  await user.selectOptions(screen.getByLabelText("Unit"), unit);
   const loadInput = screen.getByLabelText("Load");
   const repsInput = screen.getByLabelText("Reps");
   await user.clear(loadInput);
@@ -119,8 +132,7 @@ describe("LogSetForm", () => {
     await user.selectOptions(screen.getByLabelText("Set type"), "topSet");
     await user.selectOptions(screen.getByLabelText("Effort"), "rpe");
     await user.type(screen.getByLabelText("RPE value"), "8.5");
-    await user.selectOptions(screen.getByLabelText("Unit"), "lb");
-    await logSet("225", "5");
+    await logSet("225", "5", "lb");
     await vi.waitFor(() => {
       expect(sent).toHaveLength(1);
     });
@@ -153,17 +165,43 @@ describe("LogSetForm", () => {
   });
 
   describe("the load for the next set", () => {
-    const form = (start: StartingLoad) => (
-      <LogSetForm session="s" entry="e" exerciseName="Bench Press" start={start} onLogged={() => undefined} />
+    const lb = (pounds: number): LoadDto => ({ hundredths: pounds * 100, unit: "lb" });
+    const form = (sets: LoggedSetDto[], state: GuideState = NOTHING) => (
+      <LogSetForm
+        session="s"
+        entry={{ ...EMPTY_ENTRY, sets }}
+        exerciseName="Bench Press"
+        state={state}
+        targets
+        onLogged={() => undefined}
+        onUnsure={() => undefined}
+        onTargetsDone={() => undefined}
+      />
     );
-    const previous = (id: string, load: string): StartingLoad => ({ load, unit: "lb", previous: `${id} ${load}` });
+    /** A guide whose next working set is 8 reps at this many kilograms. */
+    const aimingFor = (kilograms: number): GuideState => {
+      const target = { load: { hundredths: kilograms * 100, unit: "kg" }, reps: 8 } as const;
+      return {
+        kind: "ready",
+        current: true,
+        guide: { ...noGuide("entry-1"), next: { topSet: null, working: target, failure: null } },
+      };
+    };
 
-    it("keeps the unit it was typed in when last time arrives in another", async () => {
+    it("is the next target's, ahead of the previous set's", () => {
+      installFakeBackend();
+      render(form([stored("a", lb(200))], aimingFor(100)));
+      expect(screen.getByLabelText("Load")).toHaveValue("100");
+      expect(screen.getByLabelText("Unit")).toHaveValue("kg");
+      expect(screen.getByLabelText("Reps")).toHaveValue("");
+    });
+
+    it("keeps what was typed, and its unit, when the target arrives", async () => {
       installFakeBackend();
       const user = userEvent.setup();
-      const { rerender } = render(form({ load: "", unit: "lb", previous: null }));
+      const { rerender } = render(form([], { kind: "loading" }));
       await user.type(screen.getByLabelText("Load"), "225");
-      rerender(form({ load: "100", unit: "kg", previous: null }));
+      rerender(form([], aimingFor(100)));
       expect(screen.getByLabelText("Load")).toHaveValue("225");
       expect(screen.getByLabelText("Unit")).toHaveValue("lb");
     });
@@ -171,23 +209,24 @@ describe("LogSetForm", () => {
     it("survives a correction of the previous set", async () => {
       installFakeBackend();
       const user = userEvent.setup();
-      const { rerender } = render(form(previous("a", "1000")));
+      const { rerender } = render(form([stored("a", lb(1000))]));
       await user.clear(screen.getByLabelText("Load"));
       await user.type(screen.getByLabelText("Load"), "120");
-      rerender(form(previous("a", "100")));
+      rerender(form([stored("a", lb(100))]));
       expect(screen.getByLabelText("Load")).toHaveValue("120");
     });
 
     it("follows the set just logged, including a later correction of it", async () => {
       installFakeBackend({ logSet: () => "b" });
-      const { rerender } = render(form(previous("a", "100")));
-      await logSet("1050", "5");
+      const a = stored("a", lb(100));
+      const { rerender } = render(form([a]));
+      await logSet("1050", "5", "lb");
       await vi.waitFor(() => {
         expect(screen.getByLabelText("Reps")).toHaveValue("");
       });
       expect(screen.getByLabelText("Load")).toHaveValue("1050");
-      rerender(form(previous("b", "1050")));
-      rerender(form(previous("b", "105")));
+      rerender(form([a, stored("b", lb(1050))]));
+      rerender(form([a, stored("b", lb(105))]));
       expect(screen.getByLabelText("Load")).toHaveValue("105");
     });
   });

@@ -410,7 +410,7 @@ pub enum SignalDto {
 }
 
 /** A 0-based set index as the 1-based number the UI shows. */
-fn set_number(index: usize) -> u32 {
+pub(super) fn set_number(index: usize) -> u32 {
     u32::try_from(index.saturating_add(1)).unwrap_or(u32::MAX)
 }
 

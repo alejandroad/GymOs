@@ -38,6 +38,8 @@ pub enum ErrorCode {
     SetNotFound,
     /** A session's end would be before its start. */
     EndsBeforeStart,
+    /** An end time was given for a session in progress. */
+    SessionNotFinished,
     /** A set's measurements don't fit the exercise's tracking mode. */
     ModeMismatch,
     /** An entry with this ID is already in the session. */
@@ -78,13 +80,14 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /** Every code, in declaration order. */
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::InvalidInput,
         Self::ExerciseNotFound,
         Self::SessionNotFound,
         Self::EntryNotFound,
         Self::SetNotFound,
         Self::EndsBeforeStart,
+        Self::SessionNotFinished,
         Self::ModeMismatch,
         Self::DuplicateEntry,
         Self::ActivityNotFound,
@@ -117,6 +120,7 @@ impl ErrorCode {
             Self::EntryNotFound => "That exercise isn't part of this session.",
             Self::SetNotFound => "That set isn't part of this exercise.",
             Self::EndsBeforeStart => "A session can't end before it starts.",
+            Self::SessionNotFinished => "A session in progress has no end time to correct.",
             Self::ModeMismatch => "That set doesn't match how the exercise is tracked.",
             Self::DuplicateEntry => "That entry is already in this session.",
             Self::ActivityNotFound => "That activity doesn't exist.",
@@ -194,6 +198,7 @@ pub const fn engine_code(error: &EngineError) -> ErrorCode {
     match error {
         EngineError::Domain(DomainError::Session(session)) => match session {
             SessionError::EndsBeforeStart => ErrorCode::EndsBeforeStart,
+            SessionError::NotFinished => ErrorCode::SessionNotFinished,
             SessionError::ModeMismatch { .. } => ErrorCode::ModeMismatch,
             SessionError::DuplicateEntry(_) => ErrorCode::DuplicateEntry,
         },

@@ -109,6 +109,24 @@ pub(crate) fn load_activity(
         .transpose()
 }
 
+/** Every live activity, by ID, which only keeps reads repeatable. */
+pub(crate) fn list_activities(conn: &Connection) -> Result<Vec<Activity>, RepoError> {
+    let mut statement = conn.prepare_cached(select!("TRUE ORDER BY id")).repo()?;
+    let mut activities = Vec::new();
+    for raw in statement.query_map([], Raw::read).repo()? {
+        activities.push(raw.repo()?.into_activity()?);
+    }
+    Ok(activities)
+}
+
+/** Whether this activity is stored as a tombstone (C-4). */
+pub(crate) fn activity_was_deleted(conn: &Connection, id: ActivityId) -> Result<bool, RepoError> {
+    conn.prepare_cached("SELECT 1 FROM activities WHERE id = ?1 AND deleted = 1")
+        .repo()?
+        .exists([blob(id.as_uuid())])
+        .repo()
+}
+
 /** The newest activities of one kind. */
 const NEWEST: &str = select!("kind = ?1 ORDER BY started_utc_ms DESC, id DESC LIMIT ?2");
 

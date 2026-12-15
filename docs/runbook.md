@@ -97,8 +97,31 @@ the newer file, so keep it.
 4. Start the GymOs version you want to use.
 
 Backups are never deleted automatically, and they are on the same disk as the
-database. To make one yourself, quit GymOs and copy the whole folder: after a
-crash, the newest workouts can still be in `gymos.db-wal`.
+database. For a copy somewhere else, save an archive (below). To copy the
+database itself, quit GymOs and copy the whole folder: after a crash, the
+newest workouts can still be in `gymos.db-wal`.
+
+### Back up and restore with an archive
+
+An archive is one file with everything you logged
+([`docs/archive/README.md`](archive/README.md)). Unlike a `.bak` file, any later
+version of GymOs can import it, on any computer.
+
+**To back up:** open **Data**, choose **Save a copy of everything** and keep
+the file on another disk. It is plain text: anyone who can open the file can
+read your notes.
+
+**To restore, or move to another computer:**
+
+1. Start GymOs. If the old database is damaged, move it away first (steps 1
+   and 2 above), so that GymOs starts with an empty one.
+2. Open **Data**, choose **Open a file…** and check the preview.
+3. Choose **Import**.
+
+An import only adds what is missing. It never changes what is already there
+and never brings back what you deleted. If something in the file differs from
+what GymOs has, the whole file is refused: import it into an empty database
+instead.
 
 ## Build
 
@@ -129,7 +152,7 @@ cargo nextest run -p gymos-domain
 cargo nextest run -p gymos-domain progression::verdict
 
 # Golden and property-based tests live in crates/gymos-domain/tests/
-# (golden.rs, properties.rs) and run as part of the commands above.
+# (golden.rs, targets.rs, properties.rs) and run as part of the commands above.
 ```
 
 ## Lint and format
@@ -153,12 +176,12 @@ cargo doc --workspace --no-deps --all-features --open
 
 ## Portability check (wasm32)
 
-Domain and engine must stay free of OS, filesystem and clock assumptions
+The domain, the engine and the archive format must stay free of OS, filesystem and clock assumptions
 ("phone last", `docs/design.md` §1). CI compiles them for `wasm32-unknown-unknown`
 as proof:
 
 ```sh
-cargo check -p gymos-domain -p gymos-engine --target wasm32-unknown-unknown --locked
+cargo check -p gymos-domain -p gymos-engine -p gymos-archive --target wasm32-unknown-unknown --locked
 ```
 
 ## UI checks
@@ -169,7 +192,7 @@ All from `apps/desktop`, as the `ui` CI job runs them:
 pnpm lint          # ESLint (strict, type-checked; `any` and dangerouslySetInnerHTML banned)
 pnpm typecheck     # tsc, strict + noUncheckedIndexedAccess + exactOptionalPropertyTypes
 pnpm test          # Vitest + React Testing Library, IPC mocked
-pnpm e2e           # Playwright smoke test in Chromium, IPC mocked
+pnpm e2e           # Playwright in Chromium, IPC mocked: smoke tests and the 11-action workout
 pnpm audit --prod  # known vulnerabilities in what ships
 ```
 

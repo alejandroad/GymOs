@@ -1,33 +1,36 @@
 /*! Logging a session, and reading it and the history back. */
 
 use gymos_domain::{SessionId, Timestamp};
-use gymos_engine::{
-    AddExercise, CommandOutcome, FinishSession, GymOs, LogSet, Ports, SetDeload, StartSession,
-};
+use gymos_engine::{AddExercise, CommandOutcome, FinishSession, GymOs, LogSet, Ports, SetDeload};
 
 use super::{execute, expect_done, invalid, unexpected};
 use crate::dto::{
-    self, NewSessionDto, NewSet, NewSetDto, SessionCursorDto, SessionDto, SessionPageDto,
+    self, NewSessionDto, NewSet, NewSetDto, SessionChangesDto, SessionCursorDto, SessionDto,
+    SessionPageDto, SessionSummaryDto, TimestampDto,
 };
 use crate::error::{self, IpcError};
 
 /**
- * Starts a session now, on the shell's clock, and returns its ID.
+ * Starts a session, empty or repeating a past one, and returns its ID.
+ * Without a `startedAt` it starts now, on the engine's clock.
  *
  * # Errors
  *
- * `INVALID_INPUT` for a malformed command ID or a rejected title;
+ * `INVALID_INPUT` for a malformed ID, a rejected title, or a start after
+ * `now`; `SESSION_NOT_FOUND` if the one to repeat is missing;
  * `STORAGE_FAILED` if the store fails.
  */
 pub fn start_session<P: Ports>(
     os: &GymOs<P>,
+    now: Timestamp,
     command_id: &str,
-    session: NewSessionDto,
+    session: &NewSessionDto,
 ) -> Result<String, IpcError> {
     const COMMAND: &str = "start_session";
     let id = dto::command_id(command_id).map_err(|e| invalid(COMMAND, &e))?;
-    let start =
-        StartSession::try_from(session).map_err(|e| invalid(COMMAND, &e.within("session")))?;
+    let start = session
+        .start(now)
+        .map_err(|e| invalid(COMMAND, &e.within("session")))?;
     let outcome = execute(os, COMMAND, id, start)?;
     let CommandOutcome::SessionStarted(session) = outcome else {
         return Err(unexpected(COMMAND, outcome));
@@ -145,19 +148,22 @@ pub fn set_deload<P: Ports>(
 }
 
 /**
- * Finishes a session now, on the shell's clock. On a finished session,
- * this moves its end to now.
+ * Finishes a session and removes the exercises nothing was logged for
+ * (W-4); the screen says so before. Without `ended_at` it ends now, on the
+ * engine's clock. On a finished session, this moves its end.
  *
  * # Errors
  *
- * `INVALID_INPUT` for a malformed ID; `SESSION_NOT_FOUND`;
- * `ENDS_BEFORE_START` if the clock reads earlier than the start;
- * `STORAGE_FAILED` if the store fails.
+ * `INVALID_INPUT` for a malformed ID or an end after `now`;
+ * `SESSION_NOT_FOUND`; `ENDS_BEFORE_START` if it would end before it
+ * starts; `STORAGE_FAILED` if the store fails.
  */
 pub fn finish_session<P: Ports>(
     os: &GymOs<P>,
+    now: Timestamp,
     command_id: &str,
     session: &str,
+    ended_at: Option<TimestampDto>,
 ) -> Result<(), IpcError> {
     const COMMAND: &str = "finish_session";
     let parse = || {
@@ -165,7 +171,10 @@ pub fn finish_session<P: Ports>(
             dto::command_id(command_id)?,
             FinishSession {
                 session: dto::session_id(session, "session")?,
-                ended_at: None,
+                ended_at: ended_at
+                    .map(|at| at.entered_by(now, "endedAt"))
+                    .transpose()?,
+                remove_empty: true,
             },
         ))
     };
@@ -174,6 +183,40 @@ pub fn finish_session<P: Ports>(
         COMMAND,
         execute(os, COMMAND, id, finish)?,
         CommandOutcome::SessionFinished,
+    )
+}
+
+/**
+ * Replaces a session's title, note and times.
+ *
+ * # Errors
+ *
+ * `INVALID_INPUT` for a malformed ID, a rejected value or a time after
+ * `now`; `SESSION_NOT_FOUND`; `ENDS_BEFORE_START` if it would end before it
+ * starts; `SESSION_NOT_FINISHED` if an end is given for a session in
+ * progress; `STORAGE_FAILED` if the store fails.
+ */
+pub fn edit_session<P: Ports>(
+    os: &GymOs<P>,
+    now: Timestamp,
+    command_id: &str,
+    session: &str,
+    changes: &SessionChangesDto,
+) -> Result<(), IpcError> {
+    const COMMAND: &str = "edit_session";
+    let parse = || {
+        let id = dto::command_id(command_id)?;
+        let session = dto::session_id(session, "session")?;
+        let edit = changes
+            .edit(session, now)
+            .map_err(|e| e.within("changes"))?;
+        Ok::<_, dto::Invalid>((id, edit))
+    };
+    let (id, edit) = parse().map_err(|e| invalid(COMMAND, &e))?;
+    expect_done(
+        COMMAND,
+        execute(os, COMMAND, id, edit)?,
+        CommandOutcome::SessionEdited,
     )
 }
 
@@ -216,8 +259,24 @@ pub fn list_sessions<P: Ports>(
         Ok::<_, dto::Invalid>((cursor, dto::page_limit(limit)?))
     };
     let (cursor, limit) = parse().map_err(|e| invalid(COMMAND, &e))?;
-    let headers = os
+    let summaries = os
         .sessions_before(cursor, limit)
         .map_err(|e| error::report(COMMAND, &e))?;
-    Ok(SessionPageDto::new(&headers, limit))
+    Ok(SessionPageDto::new(&summaries, limit))
+}
+
+/**
+ * Every session in progress, newest first. There can be several, and one
+ * can be older than a finished session.
+ *
+ * # Errors
+ *
+ * `DATA_CORRUPT` or `STORAGE_FAILED` if the store fails.
+ */
+pub fn unfinished_sessions<P: Ports>(os: &GymOs<P>) -> Result<Vec<SessionSummaryDto>, IpcError> {
+    const COMMAND: &str = "unfinished_sessions";
+    let summaries = os
+        .unfinished_sessions()
+        .map_err(|e| error::report(COMMAND, &e))?;
+    Ok(summaries.iter().map(SessionSummaryDto::from).collect())
 }

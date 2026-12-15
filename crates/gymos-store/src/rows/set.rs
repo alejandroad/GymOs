@@ -4,11 +4,11 @@
  */
 
 use gymos_domain::{
-    Distance, DurationSecs, Effort, Load, LoggedSet, Note, Reps, SessionExerciseId, SetId,
-    SetMetrics, TrackingMode,
+    Distance, DurationSecs, Effort, Load, LoggedSet, Note, Reps, SessionExerciseId, SessionId,
+    SetId, SetMetrics, TrackingMode,
 };
 use gymos_engine::RepoError;
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Invalid, LoadColumns, SCHEMA_VERSION, blob, codes, note, nullable, optional_load, uuid,
@@ -198,6 +198,29 @@ pub(super) fn save_set(
         )));
     }
     Ok(())
+}
+
+/**
+ * The session a set ID belongs to, tombstones included: [`save_set`]
+ * refuses to move it to another one, live or not.
+ */
+pub(crate) fn set_owner(conn: &Connection, id: SetId) -> Result<Option<SessionId>, RepoError> {
+    let raw: Option<Vec<u8>> = conn
+        .prepare_cached(
+            "SELECT e.session_id FROM sets AS s
+             JOIN session_entries AS e ON e.id = s.entry_id
+             WHERE s.id = ?1",
+        )
+        .repo()?
+        .query_row([blob(id.as_uuid())], |row| row.get(0))
+        .optional()
+        .repo()?;
+    raw.map(|raw| {
+        uuid(&raw)
+            .map(SessionId::from_uuid)
+            .ok_or_else(|| corrupt(TABLE, &id, "entry_id"))
+    })
+    .transpose()
 }
 
 /** The live sets of `entry`, in order. */

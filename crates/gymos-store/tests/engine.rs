@@ -73,6 +73,36 @@ stories!(
     a_run_just_finished_started_its_elapsed_time_ago,
     editing_a_run_replaces_its_values,
     runs_are_listed_newest_first,
+    a_link_to_a_deleted_session_is_no_link,
+    a_new_summary_of_a_deleted_session_is_added_unlinked,
+    a_retried_import_replays,
+    a_snapshot_names_only_what_exists,
+    an_export_holds_a_long_history_whole,
+    an_id_is_used_once_in_a_snapshot,
+    every_count_of_a_preview_must_still_hold,
+    an_activity_may_link_to_a_session_here,
+    an_empty_gym_gets_everything_once,
+    an_entry_must_match_the_stored_exercise,
+    an_import_adds_to_what_is_here,
+    an_import_never_revives_what_was_deleted,
+    an_import_never_takes_ids_from_another_session,
+    an_imported_session_becomes_last_time,
+    an_outdated_preview_is_refused,
+    one_difference_refuses_the_whole_import,
+    a_missing_session_cannot_be_repeated,
+    a_refused_session_edit_changes_nothing,
+    a_repeated_session_can_have_its_own_title_and_day,
+    a_retried_repeat_starts_one_session,
+    an_unfinished_session_from_the_past_is_found,
+    editing_a_session_replaces_its_details_only,
+    finishing_can_remove_what_was_not_done,
+    moving_a_start_swaps_which_session_is_last_time,
+    repeating_a_session_copies_its_exercises_and_title,
+    a_deload_and_a_first_time_have_nothing_to_beat,
+    a_guide_needs_an_entry_of_the_session,
+    a_guided_workout_is_told_what_to_beat,
+    a_target_needs_a_scheme,
+    a_top_set_has_its_own_target,
 );
 
 /* ---- rollback under a real transaction ---------------------------------- */
@@ -99,6 +129,7 @@ fn a_command_that_fails_after_begin_command_leaves_no_row_anywhere() {
     let too_early = FinishSession {
         session,
         ended_at: Some(at(0)),
+        remove_empty: false,
     };
     assert!(matches!(
         gym.os().execute(Command::new(id, too_early)),
@@ -130,6 +161,7 @@ fn a_failed_first_command_writes_nothing_at_all() {
     let result = gym.run(FinishSession {
         session: missing,
         ended_at: None,
+        remove_empty: false,
     });
     assert!(matches!(result, Err(EngineError::NotFound(_))));
     assert!(
@@ -226,6 +258,7 @@ fn seed_history<S: Store + Clone>(gym: &TestGym<S>) -> Vec<ExerciseId> {
                 format: gymos_domain::ImportFormat::Hevy,
                 importer_version: 2,
             },
+            repeat: None,
         })
         .unwrap();
     let CommandOutcome::SessionStarted(imported) = imported else {

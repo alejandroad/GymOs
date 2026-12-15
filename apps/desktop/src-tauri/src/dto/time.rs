@@ -12,6 +12,9 @@ use super::Invalid;
  */
 const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 
+/** 1900-01-01T00:00Z. Nobody logs a workout from before it. */
+const YEAR_1900_MILLIS: i64 = -2_208_988_800_000;
+
 /** A UTC instant and the offset the user was in. */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -55,17 +58,33 @@ impl TryFrom<TimestampDto> for Timestamp {
 
 impl TimestampDto {
     /**
-     * Reads a date the user entered, so its year must have four digits. A
-     * year such as 20226 is a slip of the finger, and once stored it would
-     * stop every export (DD-16). Dates read back from the database, such as
+     * Reads a date the user entered, so its year must be from 1900 to 9999.
+     * A year such as 20226 is a slip of the finger, and once stored it would
+     * stop every export (DD-16). The year 26 is what a date field makes of
+     * two digits: it reads like 2026 and sorts below everything. Dates read back from the database, such as
      * a page's cursor, use `try_from`, which lets a stored one pass.
      */
     pub(crate) fn entered(self) -> Result<Timestamp, Invalid> {
         let timestamp = Timestamp::try_from(self)?;
-        if timestamp.has_four_digit_year() {
+        if timestamp.has_four_digit_year() && self.utc_ms >= YEAR_1900_MILLIS {
             Ok(timestamp)
         } else {
-            Err(Invalid::new("utcMs", "a year outside 0000 to 9999"))
+            Err(Invalid::new("utcMs", "a year outside 1900 to 9999"))
+        }
+    }
+
+    /**
+     * Reads a date the user entered for something that already happened, so
+     * it can't be after `now`. A session that starts in the future would
+     * never be "last time" for the ones before it. `field` names the value
+     * in the error.
+     */
+    pub(crate) fn entered_by(self, now: Timestamp, field: &str) -> Result<Timestamp, Invalid> {
+        let timestamp = self.entered().map_err(|e| e.within(field))?;
+        if now.is_before(timestamp) {
+            Err(Invalid::new(field, "in the future"))
+        } else {
+            Ok(timestamp)
         }
     }
 }

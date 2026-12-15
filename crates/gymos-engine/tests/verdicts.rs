@@ -323,6 +323,7 @@ fn equal_start_times_break_ties_by_session_id() {
                 template: None,
                 title: None,
                 source: Source::Manual,
+                repeat: None,
             })
             .unwrap();
         let gymos_engine::CommandOutcome::SessionStarted(session) = outcome else {

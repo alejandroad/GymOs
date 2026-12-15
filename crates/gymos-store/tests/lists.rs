@@ -25,7 +25,7 @@ fn tombstoned_exercises_and_sessions_are_not_listed() {
     let kept = gym.log_session(&plan()).session;
     let removed = gym.log_session(&plan()).session;
     let page = gym.os().sessions_before(None, 10).unwrap();
-    let removed_header = *page.first().unwrap();
+    let removed_header = page.first().unwrap().header;
     assert_eq!(removed_header.id, removed, "the newest session");
 
     let conn = db.raw();
@@ -52,13 +52,13 @@ fn tombstoned_exercises_and_sessions_are_not_listed() {
         .sessions_before(None, 10)
         .unwrap()
         .into_iter()
-        .map(|h| h.id)
+        .map(|s| s.header.id)
         .collect();
     assert_eq!(ids, [kept]);
     /* A cursor left on the tombstoned session still pages on by position. */
     let cursor = Some((removed_header.started_at, removed_header.id));
     let next = gym.os().sessions_before(cursor, 10).unwrap();
-    assert_eq!(next.iter().map(|h| h.id).collect::<Vec<_>>(), [kept]);
+    assert_eq!(next.iter().map(|s| s.header.id).collect::<Vec<_>>(), [kept]);
 }
 
 #[test]

@@ -98,6 +98,11 @@ export function formatEffort(effort: EffortDto): string {
   }
 }
 
+/** "1 set", "3 sets". */
+export function counted(count: number, one: string): string {
+  return `${String(count)} ${one}${count === 1 ? "" : "s"}`;
+}
+
 /** One set's measurements: "100 kg × 8", "60 s plank", … */
 export function formatMetrics(metrics: SetMetricsDto): string {
   switch (metrics.mode) {
@@ -205,7 +210,14 @@ export function parseLocalTime(text: string, corrects: TimestampDto | null): Tim
     return null;
   }
   /* Without a "Z", a date and time is read on this computer's clock. */
-  const elsewhere = corrects !== null && corrects.offsetMin !== offsetHere(new Date(corrects.utcMs));
-  const offset = elsewhere ? corrects.offsetMin : offsetHere(new Date(text));
+  let offset = offsetHere(new Date(text));
+  if (corrects !== null) {
+    const elsewhere = corrects.offsetMin !== offsetHere(new Date(corrects.utcMs));
+    /* When clocks go back, an hour happens twice: stay in the same one. */
+    const alsoHere = offsetHere(new Date(wall - corrects.offsetMin * 60_000)) === corrects.offsetMin;
+    if (elsewhere || alsoHere) {
+      offset = corrects.offsetMin;
+    }
+  }
   return { utcMs: wall - offset * 60_000, offsetMin: offset };
 }

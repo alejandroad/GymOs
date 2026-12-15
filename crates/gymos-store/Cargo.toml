@@ -19,6 +19,7 @@ rusqlite_migration.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+gymos-archive.workspace = true
 gymos-testkit.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

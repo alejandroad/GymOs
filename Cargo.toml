@@ -26,10 +26,12 @@ publish = false
 # Allowed internal edges (DD-03), enforced by deny.toml and review:
 #   gymos-engine  -> gymos-domain
 #   gymos-store   -> gymos-engine, gymos-domain
+#   gymos-archive -> gymos-domain                 (never the engine or the store)
 #   gymos-testkit -> gymos-engine, gymos-domain   (dev-dependency only)
 #   gymos-desktop -> all of the above             (apps/desktop/src-tauri)
 [workspace.dependencies]
 # Internal crates.
+gymos-archive = { path = "crates/gymos-archive" }
 gymos-domain = { path = "crates/gymos-domain" }
 gymos-engine = { path = "crates/gymos-engine" }
 gymos-store = { path = "crates/gymos-store" }
@@ -61,8 +63,16 @@ tauri-build = "2.7.6"
 # Logs to the OS log directory, from Rust only: no JavaScript permission is
 # granted for it (T-10).
 tauri-plugin-log = "2.10.2"
+# The save and open dialogs, called from Rust only (A-6). 2.9 needs tauri 2.13.
+tauri-plugin-dialog = ">=2.8.4, <2.9"
 log = "0.4.35"
 serde = { version = "1.0.229", features = ["derive"] }
+# The archive format (gymos-archive), and hostile IPC payloads in the shell's
+# DTO tests. At least 1.0.157: RUSTSEC-2026-0649, -0650 and -0659.
+serde_json = "1.0.157"
+# Generates the published JSON Schema of the archive from its DTOs (A-9).
+# Defaults off: `std` only adds impls the archive doesn't use.
+schemars = { version = "1.2.3", default-features = false, features = ["derive"] }
 # Reads the OS time zone for the local UTC offset (T-5). Only the shell's
 # `SystemClock` calls it.
 jiff = "1.0.2"
@@ -78,8 +88,6 @@ tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 # timeout and bit-set features, so the dev tree stays small.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile = "3.27.0"
-# Hostile and malformed IPC payloads in the shell's DTO tests.
-serde_json = "1.0.154"
 
 # ---------------------------------------------------------------------------
 # Lints. NOT inherited implicitly: every member needs `[lints] workspace = true`.

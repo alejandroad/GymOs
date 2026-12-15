@@ -3,11 +3,20 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
-import type { SessionHeaderDto } from "../bindings";
+import type { SessionSummaryDto } from "../bindings";
 import { AT, installFakeBackend } from "../test/fakeBackend";
 import { History } from "./History";
 
-const header = (id: string): SessionHeaderDto => ({ id, startedAt: AT, endedAt: AT, template: null, deload: false });
+const header = (id: string): SessionSummaryDto => ({
+  id,
+  startedAt: AT,
+  endedAt: AT,
+  template: null,
+  deload: false,
+  title: id,
+  exercises: [],
+  sets: 0,
+});
 
 it("appends an older page once when the button is double-clicked", async () => {
   installFakeBackend({
@@ -19,7 +28,7 @@ it("appends an older page once when the button is double-clicked", async () => {
       return { sessions: [header("old")], next: null };
     },
   });
-  render(<History onOpen={() => undefined} />);
+  render(<History names={new Map()} onOpen={() => undefined} />);
   await userEvent.dblClick(await screen.findByRole("button", { name: "Show older sessions" }));
   await expect.poll(() => screen.queryByRole("button", { name: "Show older sessions" })).toBeNull();
   await new Promise((resolve) => setTimeout(resolve, 80));

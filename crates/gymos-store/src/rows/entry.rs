@@ -4,7 +4,7 @@ use gymos_domain::{
     Exercise, ExerciseId, Name, Note, SessionExercise, SessionExerciseId, SessionId, TrackingMode,
 };
 use gymos_engine::RepoError;
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::exercise::exercise_id;
 use super::set::{load_sets, save_set};
@@ -60,6 +60,28 @@ pub(super) fn save_entry(
         save_set(conn, entry.id(), position, set)?;
     }
     Ok(())
+}
+
+/**
+ * The session an entry ID belongs to, tombstones included: [`save_entry`]
+ * refuses to move it to another one, live or not.
+ */
+pub(crate) fn entry_owner(
+    conn: &Connection,
+    id: SessionExerciseId,
+) -> Result<Option<SessionId>, RepoError> {
+    let raw: Option<Vec<u8>> = conn
+        .prepare_cached("SELECT session_id FROM session_entries WHERE id = ?1")
+        .repo()?
+        .query_row([blob(id.as_uuid())], |row| row.get(0))
+        .optional()
+        .repo()?;
+    raw.map(|raw| {
+        uuid(&raw)
+            .map(SessionId::from_uuid)
+            .ok_or_else(|| corrupt(TABLE, &id, "session_id"))
+    })
+    .transpose()
 }
 
 /** The live entries of `session`, in order, each with its live sets. */

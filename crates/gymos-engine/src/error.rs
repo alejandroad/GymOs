@@ -13,6 +13,8 @@ use gymos_domain::{
 };
 use thiserror::Error;
 
+use crate::import::ImportError;
+
 /**
  * A storage failure, reported by a store adapter.
  *
@@ -105,6 +107,9 @@ pub enum EngineError {
     /** A referenced entity doesn't exist. */
     #[error("{0} was not found")]
     NotFound(Missing),
+    /** An archive can't be imported. */
+    #[error(transparent)]
+    Import(#[from] ImportError),
 }
 
 impl From<SessionError> for EngineError {

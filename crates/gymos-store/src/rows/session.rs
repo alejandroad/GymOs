@@ -8,12 +8,14 @@ use std::collections::BTreeSet;
 use gymos_domain::{
     ExerciseId, Name, Note, Session, SessionExercise, SessionId, TemplateId, Timestamp,
 };
-use gymos_engine::{RepoError, SessionHeader};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use gymos_engine::{RepoError, SessionHeader, SessionSummary};
+use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::entry::{load_entries, save_entry};
+use super::exercise::exercise_id;
 use super::{
-    Invalid, SCHEMA_VERSION, blob, codes, flag, name, note, optional_timestamp, timestamp, uuid,
+    Invalid, SCHEMA_VERSION, blob, codes, flag, name, note, nullable, optional_timestamp,
+    timestamp, uuid,
 };
 use crate::error::{IntoRepo, corrupt};
 
@@ -62,6 +64,14 @@ pub(crate) fn delete_session(conn: &Connection, id: SessionId) -> Result<(), Rep
         .execute([blob(id.as_uuid())])
         .repo()?;
     Ok(())
+}
+
+/** Whether this session is stored as a tombstone (C-4). */
+pub(crate) fn session_was_deleted(conn: &Connection, id: SessionId) -> Result<bool, RepoError> {
+    conn.prepare_cached("SELECT 1 FROM sessions WHERE id = ?1 AND deleted = 1")
+        .repo()?
+        .exists([blob(id.as_uuid())])
+        .repo()
 }
 
 /** Tombstones every live entry and set of a session. */
@@ -162,11 +172,9 @@ pub(crate) fn load_session(conn: &Connection, id: SessionId) -> Result<Option<Se
         Some(title) => Some(name(title).ok_or_else(|| bad("title"))?),
     });
     session.set_note(note(raw.note.as_deref()).map_err(|Invalid| bad("note"))?);
-    for entry in load_entries(conn, id)? {
-        session
-            .add_exercise(entry)
-            .map_err(|_| bad("entry, which appears twice"))?;
-    }
+    session
+        .set_exercises(load_entries(conn, id)?)
+        .map_err(|_| bad("entry, which appears twice"))?;
     if let Some(ended_at) = header.ended_at {
         session
             .finish(ended_at)
@@ -260,6 +268,119 @@ pub(crate) fn sessions_page(
         }
     }
     Ok(headers)
+}
+
+/**
+ * A query that lists sessions picked by `$picked`, newest first, with one
+ * row per live entry (or one row with no entry), so a page is one query
+ * however many sessions it has.
+ */
+macro_rules! summaries {
+    ($picked:literal) => {
+        concat!(
+            "WITH picked AS (
+                 SELECT id, started_utc_ms, started_offset_min, ended_utc_ms,
+                        ended_offset_min, template_id, deload, title
+                 FROM sessions
+                 WHERE deleted = 0 ",
+            $picked,
+            ")
+             SELECT p.id, p.started_utc_ms, p.started_offset_min, p.ended_utc_ms,
+                    p.ended_offset_min, p.template_id, p.deload, p.title, e.exercise_id,
+                    (SELECT COUNT(*) FROM sets AS s WHERE s.entry_id = e.id AND s.deleted = 0)
+             FROM picked AS p
+             LEFT JOIN session_entries AS e ON e.session_id = p.id AND e.deleted = 0
+             ORDER BY p.started_utc_ms DESC, p.id DESC, e.position"
+        )
+    };
+}
+
+/** The same rows as [`NEWEST_SESSIONS`], summarized. */
+const NEWEST_SUMMARIES: &str = summaries!("ORDER BY started_utc_ms DESC, id DESC LIMIT ?1");
+
+/** The same rows as [`SESSIONS_BEFORE`], summarized. */
+const SUMMARIES_BEFORE: &str = summaries!(
+    "AND (started_utc_ms, id) < (?1, ?2)
+     ORDER BY started_utc_ms DESC, id DESC LIMIT ?3"
+);
+
+/**
+ * Every session in progress. It reads each session row once, which an index
+ * could avoid: it runs when the start screen opens, and a lifetime of
+ * training is a few thousand rows.
+ */
+const UNFINISHED_SUMMARIES: &str = summaries!("AND ended_utc_ms IS NULL");
+
+/** The page [`sessions_page`] returns, with what a list shows of each. */
+pub(crate) fn session_summaries(
+    conn: &Connection,
+    before: Option<(Timestamp, SessionId)>,
+    limit: u16,
+) -> Result<Vec<SessionSummary>, RepoError> {
+    let limit = i64::from(limit);
+    match before {
+        None => summarize(conn, NEWEST_SUMMARIES, params![limit]),
+        Some((at, id)) => summarize(
+            conn,
+            SUMMARIES_BEFORE,
+            params![at.unix_millis(), blob(id.as_uuid()), limit],
+        ),
+    }
+}
+
+/** Every live session without an end time, newest first. */
+pub(crate) fn unfinished_sessions(conn: &Connection) -> Result<Vec<SessionSummary>, RepoError> {
+    summarize(conn, UNFINISHED_SUMMARIES, params![])
+}
+
+/** Runs a [`summaries`] query and folds its entry rows into sessions. */
+fn summarize(
+    conn: &Connection,
+    sql: &str,
+    params: impl Params,
+) -> Result<Vec<SessionSummary>, RepoError> {
+    let mut summaries: Vec<SessionSummary> = Vec::new();
+    let mut statement = conn.prepare_cached(sql).repo()?;
+    for raw in statement.query_map(params, RawSummary::read).repo()? {
+        let raw = raw.repo()?;
+        let header = raw.header.into_header()?;
+        let bad = |field| corrupt(TABLE, &header.id, field);
+        let exercise = nullable(raw.exercise, |raw| exercise_id(&raw))
+            .map_err(|Invalid| bad("entry's exercise_id"))?;
+        let sets = usize::try_from(raw.sets).map_err(|_| bad("set count"))?;
+        match summaries.last_mut() {
+            Some(last) if last.header.id == header.id => {
+                last.exercises.extend(exercise);
+                last.sets += sets;
+            }
+            _ => summaries.push(SessionSummary {
+                header,
+                title: nullable(raw.title.as_deref(), name).map_err(|Invalid| bad("title"))?,
+                exercises: exercise.into_iter().collect(),
+                sets,
+            }),
+        }
+    }
+    Ok(summaries)
+}
+
+/** One row of a [`summaries`] query: a session and one of its entries. */
+struct RawSummary {
+    header: RawHeader,
+    title: Option<String>,
+    exercise: Option<Vec<u8>>,
+    sets: i64,
+}
+
+impl RawSummary {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            header: RawHeader::read(row)?,
+            title: row.get(7)?,
+            exercise: row.get(8)?,
+            sets: row.get(9)?,
+        })
+    }
 }
 
 /** The columns a [`SessionHeader`] needs, before validation. */
@@ -361,6 +482,25 @@ mod tests {
             let plan = plan(&conn, sql, params);
             assert!(plan.contains("sessions_by_start"), "{plan}");
             assert!(!plan.contains("TEMP B-TREE"), "a sort step: {plan}");
+        }
+    }
+
+    #[test]
+    fn a_page_of_summaries_reads_only_its_own_entries_and_sets() {
+        let conn = open::memory().unwrap();
+        let cursor: &[&dyn ToSql] = &[&0_i64, &[0_u8; 16], &10_i64];
+        for (sql, params) in [
+            (NEWEST_SUMMARIES, &[&10_i64 as &dyn ToSql][..]),
+            (SUMMARIES_BEFORE, cursor),
+        ] {
+            let plan = plan(&conn, sql, params);
+            for index in [
+                "sessions_by_start",
+                "session_entries_by_session",
+                "sets_by_entry",
+            ] {
+                assert!(plan.contains(index), "{index} isn't used: {plan}");
+            }
         }
     }
 }

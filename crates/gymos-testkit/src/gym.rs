@@ -231,6 +231,7 @@ impl<S: Store + Clone> TestGym<S> {
             template,
             title: None,
             source: Source::Manual,
+            repeat: None,
         });
         let CommandOutcome::SessionStarted(id) = outcome else {
             panic!("expected SessionStarted, got {outcome:?}");
@@ -279,6 +280,7 @@ impl<S: Store + Clone> TestGym<S> {
         self.applied(FinishSession {
             session,
             ended_at: None,
+            remove_empty: false,
         });
     }
 

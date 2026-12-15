@@ -6,12 +6,14 @@
  * tested in Rust, not here.
  */
 import {
+  type EntryGuideDto,
   type ExerciseDto,
   type IpcError,
   type MockCommandHandlers,
   type RunDto,
   type RunValuesDto,
   type SessionDto,
+  type SessionSummaryDto,
   type SessionVerdictsDto,
   type StartupStatusDto,
   mockCommands,
@@ -36,6 +38,18 @@ export const BENCH: ExerciseDto = {
 };
 
 export const AT = { utcMs: 1_795_440_600_000, offsetMin: -360 } as const;
+
+/** The guide of an exercise done for the first time. */
+export function noGuide(entry: string): EntryGuideDto {
+  return {
+    entry,
+    baseline: null,
+    hasScheme: false,
+    target: null,
+    next: { topSet: null, working: null, failure: null },
+    feedback: [],
+  };
+}
 
 /** An `IpcError` as Rust sends it; the UI must never show its message. */
 export function rustError(code: IpcError["code"], field: string | null = null): IpcError {
@@ -100,6 +114,21 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
     return index;
   };
 
+  /** Every session as the lists show it, newest first. */
+  const summaries = (): SessionSummaryDto[] =>
+    [...backend.sessions.values()]
+      .map(({ entries, id, startedAt, endedAt, template, deload, title }) => ({
+        id,
+        startedAt,
+        endedAt,
+        template,
+        deload,
+        title,
+        exercises: entries.map((e) => e.exercise),
+        sets: entries.reduce((total, e) => total + e.sets.length, 0),
+      }))
+      .sort((a, b) => b.startedAt.utcMs - a.startedAt.utcMs);
+
   /* Replies are cloned, as IPC's JSON would: the app never shares our objects. */
   mockCommands({
     startupStatus: () => structuredClone(backend.status),
@@ -113,16 +142,17 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
     startSession: ({ commandId, session: draft }) => {
       backend.writes.push(["start_session", commandId]);
       const id = nextId();
+      const repeated = draft.repeat === null ? null : session(draft.repeat);
       backend.sessions.set(id, {
         id,
-        startedAt: AT,
+        startedAt: draft.startedAt ?? { utcMs: Date.now(), offsetMin: AT.offsetMin },
         endedAt: null,
-        title: draft.title,
+        title: draft.title ?? repeated?.title ?? null,
         note: null,
         template: null,
         deload: false,
         source: { kind: "manual" },
-        entries: [],
+        entries: (repeated?.entries ?? []).map((e) => ({ ...e, id: nextId(), note: null, sets: [] })),
       });
       return id;
     },
@@ -144,24 +174,24 @@ export function installFakeBackend(overrides: Partial<MockCommandHandlers> = {})
       session(id).deload = deload;
       return null;
     },
-    finishSession: ({ commandId, session: id }) => {
+    finishSession: ({ commandId, session: id, endedAt }) => {
       backend.writes.push(["finish_session", commandId]);
-      session(id).endedAt = { utcMs: AT.utcMs + 3_600_000, offsetMin: AT.offsetMin };
+      const target = session(id);
+      target.endedAt = endedAt ?? { utcMs: Date.now(), offsetMin: AT.offsetMin };
+      target.entries = target.entries.filter((e) => e.sets.length > 0 || e.note !== null);
+      return null;
+    },
+    editSession: ({ commandId, session: id, changes }) => {
+      backend.writes.push(["edit_session", commandId]);
+      const target = session(id);
+      Object.assign(target, changes, { endedAt: changes.endedAt ?? target.endedAt });
       return null;
     },
     getSession: ({ session: id }) => structuredClone(session(id)),
-    listSessions: () => ({
-      sessions: [...backend.sessions.values()].map((s) => ({
-        id: s.id,
-        startedAt: s.startedAt,
-        endedAt: s.endedAt,
-        template: s.template,
-        deload: s.deload,
-      })),
-      next: null,
-    }),
+    listSessions: () => ({ sessions: summaries(), next: null }),
+    unfinishedSessions: () => summaries().filter((s) => s.endedAt === null),
     sessionVerdicts: ({ session: id }) => ({ ...backend.verdicts, session: id }),
-    lastTime: () => null,
+    entryGuide: ({ entry }) => noGuide(entry),
     editSet: ({ commandId, session: id, entry, set, values }) => {
       backend.writes.push(["edit_set", commandId]);
       entryOf(id, entry).sets[setIndex(id, entry, set)] = { id: set, ...values };

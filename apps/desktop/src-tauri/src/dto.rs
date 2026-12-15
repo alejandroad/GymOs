@@ -25,6 +25,7 @@
 
 mod archive;
 mod exercise;
+mod guide;
 mod ids;
 mod run;
 mod session;
@@ -38,14 +39,18 @@ use core::fmt;
 pub(crate) use archive::count as archive_count;
 pub use archive::{ExportedDto, ImportCountsDto, ImportItemDto, ImportPreviewDto};
 pub use exercise::{ExerciseChanges, ExerciseChangesDto, ExerciseDto, NewExerciseDto, SchemeDto};
+pub use guide::{
+    EntryGuideDto, NextTargetDto, NextTargetsDto, SetFeedbackDto, SetReasonDto, SetResultDto,
+    TargetDto, TargetKindDto, TargetSetDto,
+};
 pub use ids::{activity_id, command_id, entry_id, exercise_id, session_id, set_id};
 pub use run::{
     DistanceInputDto, DistanceTextDto, DistanceUnitDto, EnvironmentDto, RunCursorDto,
     RunDistanceDto, RunDto, RunPageDto, RunValues, RunValuesDto,
 };
 pub use session::{
-    ImportFormatDto, MAX_PAGE, NewSessionDto, SessionCursorDto, SessionDto, SessionEntryDto,
-    SessionHeaderDto, SessionPageDto, SourceDto, page_limit,
+    ImportFormatDto, MAX_PAGE, NewSessionDto, SessionChangesDto, SessionCursorDto, SessionDto,
+    SessionEntryDto, SessionPageDto, SessionSummaryDto, SourceDto, page_limit,
 };
 pub use sets::{EffortDto, LoggedSetDto, NewSet, NewSetDto, SetMetricsDto, SetTypeDto};
 pub use time::TimestampDto;

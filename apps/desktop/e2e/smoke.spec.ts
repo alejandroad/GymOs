@@ -24,7 +24,7 @@ test("logs a session end to end", async ({ page }) => {
 
   await page.getByRole("button", { name: "Log a session" }).click();
   await page.getByRole("button", { name: "Start session" }).click();
-  await page.getByRole("button", { name: "Add exercise" }).click();
+  await page.getByRole("button", { name: "Add Bench Press" }).click();
   const form = page.getByRole("form", { name: "Log a set of Bench Press" });
   await form.getByLabel("Unit").selectOption("kg");
   for (const reps of ["8", "9", "7"]) {
@@ -65,7 +65,7 @@ test("fixes a wrong set, deletes another and finishes", async ({ page }) => {
   await page.getByRole("button", { name: "Create exercise" }).click();
   await page.getByRole("button", { name: "Log a session" }).click();
   await page.getByRole("button", { name: "Start session" }).click();
-  await page.getByRole("button", { name: "Add exercise" }).click();
+  await page.getByRole("button", { name: "Add Squat" }).click();
 
   const sets = page.getByRole("list", { name: "Sets of Squat" });
   const form = page.getByRole("form", { name: "Log a set of Squat" });

@@ -79,7 +79,7 @@ fn everything<S: Store + Clone>(gym: &TestGym<S>) -> Vec<Session> {
         .sessions_before(None, u16::MAX)
         .expect("the history is read")
         .into_iter()
-        .map(|header| session(gym, header.id))
+        .map(|summary| session(gym, summary.header.id))
         .collect()
 }
 

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import type { LoggedSetDto, MockCommandHandlers, NewSetDto, SessionDto } from "../bindings";
-import { AT, BENCH, type FakeBackend, installFakeBackend, rustError } from "../test/fakeBackend";
+import { AT, BENCH, type FakeBackend, installFakeBackend, noGuide, rustError } from "../test/fakeBackend";
 
 function set(id: string, kg: number, note: string | null = null): LoggedSetDto {
   return {
@@ -62,12 +62,15 @@ describe("starting the app", () => {
     backend.sessions.set(UNFINISHED.id, { ...structuredClone(UNFINISHED), endedAt: AT });
     render(<App />);
     expect(await screen.findByRole("button", { name: "Start session" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Resume session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Resume session/ })).toBeNull();
   });
 
   it("still allows a new session when the history can't be read", async () => {
     installFakeBackend({
       listSessions: () => {
+        throw rustError("STORAGE_FAILED");
+      },
+      unfinishedSessions: () => {
         throw rustError("STORAGE_FAILED");
       },
     });
@@ -79,7 +82,7 @@ describe("starting the app", () => {
     const user = userEvent.setup();
     await resumed();
     await user.click(screen.getByRole("button", { name: "Leave for now" }));
-    await user.click(await screen.findByRole("button", { name: "Resume session" }));
+    await user.click(await screen.findByRole("button", { name: /^Resume session/ }));
     expect(await screen.findByRole("heading", { name: "Push day" })).toHaveFocus();
   });
 });
@@ -87,11 +90,14 @@ describe("starting the app", () => {
 describe("last time", () => {
   it("is shown next to the exercise and fills in the load, never the reps", async () => {
     const backend = installFakeBackend({
-      lastTime: () => ({
-        session: "old",
-        startedAt: AT,
-        rule: { kind: "sameExercise" },
-        entry: { id: "old-entry", exercise: BENCH.id, mode: "weightReps", note: null, sets: [set("old-set", 95)] },
+      entryGuide: ({ entry }) => ({
+        ...noGuide(entry),
+        baseline: {
+          session: "old",
+          startedAt: AT,
+          rule: { kind: "sameExercise" },
+          entry: { id: "old-entry", exercise: BENCH.id, mode: "weightReps", note: null, sets: [set("old-set", 95)] },
+        },
       }),
     });
     const [entry] = UNFINISHED.entries;
@@ -107,7 +113,7 @@ describe("last time", () => {
   it("doesn't block logging when it can't be read", async () => {
     const user = userEvent.setup();
     const backend = await resumed({
-      lastTime: () => {
+      entryGuide: () => {
         throw rustError("STORAGE_FAILED");
       },
     });

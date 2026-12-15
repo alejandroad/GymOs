@@ -282,7 +282,7 @@ fn best_e1rm(sets: &[WeightRepsSet]) -> Option<E1rm> {
         .max_by(|a, b| a.cmp_exact(*b))
 }
 
-fn top_pairable_load(sets: &[WeightRepsSet]) -> Option<Load> {
+pub(super) fn top_pairable_load(sets: &[WeightRepsSet]) -> Option<Load> {
     sets.iter()
         .filter(|s| is_pairable(s.set_type))
         .map(|s| s.load)
@@ -313,7 +313,7 @@ fn load_step(
 }
 
 /** How hard a set felt, on the RPE half-point scale. RIR 1 is RPE 9. */
-fn difficulty(effort: Effort) -> u16 {
+pub(super) fn difficulty(effort: Effort) -> u16 {
     match effort {
         Effort::Rpe(rpe) => u16::from(rpe.half_points()),
         Effort::Rir(rir) => 20_u16.saturating_sub(2 * u16::from(rir.get())),

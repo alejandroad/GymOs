@@ -13,13 +13,13 @@
 
 use gymos_domain::progression::{ProgressionScheme, RepRange};
 use gymos_domain::{
-    ActivityId, ActivityKind, Distance, DurationSecs, Effort, Exercise, ExerciseId, ImportFormat,
-    Note, Rir, Session, SessionExercise, SessionExerciseId, SessionId, SetId, SetMetrics, SetType,
-    Source, TemplateId, Timestamp, TrackingMode, UtcOffset, Uuid,
+    Activity, ActivityId, ActivityKind, Distance, DurationSecs, Effort, Exercise, ExerciseId,
+    ImportFormat, Note, Rir, Session, SessionExercise, SessionExerciseId, SessionId, SetId,
+    SetMetrics, SetType, Source, TemplateId, Timestamp, TrackingMode, UtcOffset, Uuid,
 };
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, IdGen, Missing, ReadTx, RepoError, SessionHeader,
-    Store, WriteTx,
+    SessionSummary, Store, WriteTx,
 };
 
 use crate::builders::{
@@ -107,7 +107,12 @@ pub fn run_all<S: Store>(make: impl Fn() -> S) -> Result<(), EngineError> {
     exercises_lists_every_exercise_once(&make())?;
     sessions_page_is_newest_first(&make())?;
     sessions_page_is_keyed_by_position(&make())?;
+    summaries_say_what_each_session_was(&make())?;
+    unfinished_sessions_are_found_anywhere(&make())?;
     activities_are_paged_by_kind_and_deleted(&make())?;
+    activities_lists_every_kind(&make())?;
+    deleted_is_told_apart_from_never_stored(&make())?;
+    ids_belong_to_one_session_for_good(&make())?;
     Ok(())
 }
 
@@ -458,10 +463,12 @@ pub fn every_outcome_round_trips<S: Store>(store: &S) -> Result<(), EngineError>
         CommandOutcome::SetDeleted,
         CommandOutcome::ExerciseRemoved,
         CommandOutcome::SessionDeleted,
+        CommandOutcome::SessionEdited,
         CommandOutcome::ExerciseUpdated,
         CommandOutcome::ActivityLogged(ActivityId::from_uuid(Uuid::from_u128(0xAC))),
         CommandOutcome::ActivityEdited,
         CommandOutcome::ActivityDeleted,
+        CommandOutcome::ArchiveImported,
     ];
     store.write(|tx| {
         for (n, outcome) in (1..).zip(outcomes) {
@@ -626,6 +633,8 @@ pub fn an_empty_store_lists_nothing<S: Store>(store: &S) -> Result<(), EngineErr
     store.read(|tx| {
         assert_eq!(tx.exercises()?, []);
         assert_eq!(tx.sessions_page(None, u16::MAX)?, []);
+        assert_eq!(tx.session_summaries(None, u16::MAX)?, []);
+        assert_eq!(tx.unfinished_sessions()?, []);
         Ok(())
     })
 }
@@ -821,6 +830,128 @@ pub fn sessions_page_is_keyed_by_position<S: Store>(store: &S) -> Result<(), Eng
 }
 
 /**
+ * A summary has the session's title, the exercise of every entry in order
+ * (one done twice is there twice) and the number of live sets, and
+ * summaries page like `sessions_page`. A deleted session has none.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn summaries_say_what_each_session_was<S: Store>(store: &S) -> Result<(), EngineError> {
+    let mut sessions = history(&SeqIds::new());
+    let [newest, tie_newer, tie_older, older, oldest] = &mut sessions;
+    newest.set_title(Some(name("Push day")));
+    seed(
+        store,
+        &[bench(), squat()],
+        &[
+            older.clone(),
+            newest.clone(),
+            oldest.clone(),
+            tie_newer.clone(),
+            tie_older.clone(),
+        ],
+    )?;
+    let summary = |session: &Session, title, exercises: &[ExerciseId], sets| SessionSummary {
+        header: SessionHeader::of(session),
+        title,
+        exercises: exercises.to_vec(),
+        sets,
+    };
+    let (bench, squat) = (bench().id, squat().id);
+    let expected = [
+        summary(newest, Some(name("Push day")), &[bench], 1),
+        summary(tie_newer, None, &[bench, squat, bench], 3),
+        summary(tie_older, None, &[], 0),
+        summary(older, None, &[squat], 1),
+        summary(oldest, None, &[], 0),
+    ];
+    store.read(|tx| {
+        assert_eq!(tx.session_summaries(None, 10)?, expected);
+        assert_eq!(
+            Some(tx.session_summaries(None, 2)?.as_slice()),
+            expected.get(..2)
+        );
+        let rest = tx.session_summaries(after(tie_newer), 2)?;
+        assert_eq!(Some(rest.as_slice()), expected.get(2..4));
+        assert_eq!(tx.session_summaries(after(oldest), 10)?, []);
+        assert_eq!(tx.session_summaries(None, 0)?, []);
+        Ok(())
+    })?;
+
+    /* A removed set, a removed entry and a deleted session are not counted. */
+    if let Some(entry) = newest.entry_mut(entry_id(11)) {
+        let set = entry.sets().first().map(|set| set.id);
+        assert!(set.and_then(|set| entry.remove_set(set)).is_some());
+    }
+    assert!(tie_newer.remove_exercise(entry_id(32)).is_some());
+    store.write(|tx| {
+        tx.save_session(newest)?;
+        tx.save_session(tie_newer)?;
+        tx.delete_session(older.id())?;
+        assert_eq!(
+            tx.session_summaries(None, 3)?,
+            [
+                summary(newest, Some(name("Push day")), &[bench], 0),
+                summary(tie_newer, None, &[bench, bench], 2),
+                summary(tie_older, None, &[], 0),
+            ],
+            "a write sees its own changes"
+        );
+        assert_eq!(tx.session_summaries(None, 10)?.len(), 4);
+        Ok(())
+    })
+}
+
+/**
+ * `unfinished_sessions` finds every session without an end, newest first,
+ * also one older than finished ones. Finishing or deleting one removes it.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn unfinished_sessions_are_found_anywhere<S: Store>(store: &S) -> Result<(), EngineError> {
+    let ids = SeqIds::new();
+    let mut sessions = history(&ids).to_vec();
+    let ancient = SessionBuilder::new(session_id(60), local(500, 0))
+        .deload()
+        .entry(entry_id(61), &squat(), [working(kg(140, 0), 3)])
+        .build(&ids);
+    sessions.push(ancient.clone());
+    seed(store, &[bench(), squat()], &sessions)?;
+    let found = |store: &S| {
+        store.read(|tx| {
+            let unfinished = tx.unfinished_sessions()?;
+            Ok(unfinished.iter().map(|s| s.header.id).collect::<Vec<_>>())
+        })
+    };
+    assert_eq!(found(store)?, [session_id(30), session_id(60)]);
+    store.read(|tx| {
+        let unfinished = tx.unfinished_sessions()?;
+        assert_eq!(unfinished.last(), Some(&SessionSummary::of(&ancient)));
+        Ok(())
+    })?;
+
+    store.write(|tx| tx.delete_session(session_id(30)).map_err(Into::into))?;
+    assert_eq!(found(store)?, [session_id(60)]);
+    let mut done = ancient;
+    done.finish(local(800, 0))?;
+    store.write(|tx| tx.save_session(&done).map_err(Into::into))?;
+    assert_eq!(found(store)?, []);
+    Ok(())
+}
+
+/**
  * Activities page newest first within their kind, with ties broken by ID,
  * strictly after the cursor. A deleted one is missing from every read.
  *
@@ -875,4 +1006,139 @@ pub fn activities_are_paged_by_kind_and_deleted<S: Store>(store: &S) -> Result<(
         );
         Ok(())
     })
+}
+
+/**
+ * `activities` lists every live activity, whatever its kind.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn activities_lists_every_kind<S: Store>(store: &S) -> Result<(), EngineError> {
+    let of = |n, kind| activity(ActivityId::from_uuid(Uuid::from_u128(n)), kind, at(1_000));
+    let (run, yoga, gone) = (
+        of(3, ActivityKind::Run),
+        of(1, ActivityKind::Yoga),
+        of(2, ActivityKind::Golf),
+    );
+    store.read(|tx| {
+        assert_eq!(tx.activities()?, []);
+        Ok(())
+    })?;
+    store.write(|tx| {
+        for a in [&run, &yoga, &gone] {
+            tx.save_activity(a)?;
+        }
+        tx.delete_activity(gone.id())?;
+        Ok(())
+    })?;
+    store.read(|tx| {
+        let mut all = tx.activities()?;
+        all.sort_by_key(Activity::id);
+        assert_eq!(all, [yoga, run]);
+        Ok(())
+    })
+}
+
+/**
+ * A deleted session or activity is remembered as deleted, which one that
+ * was never stored is not. Deleting something never stored leaves no trace.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn deleted_is_told_apart_from_never_stored<S: Store>(store: &S) -> Result<(), EngineError> {
+    let session = bench_session(&SeqIds::new());
+    let run = activity(
+        ActivityId::from_uuid(Uuid::from_u128(0xAC)),
+        ActivityKind::Run,
+        at(1_000),
+    );
+    let deleted = |expected| {
+        store.read(|tx| {
+            assert_eq!(tx.session_was_deleted(session.id())?, expected);
+            assert_eq!(tx.activity_was_deleted(run.id())?, expected);
+            Ok(())
+        })
+    };
+    let delete = || {
+        store.write(|tx| {
+            tx.delete_session(session.id())?;
+            tx.delete_activity(run.id())?;
+            assert_eq!(tx.session(session.id())?, None);
+            Ok(())
+        })
+    };
+    let save = || {
+        store.write(|tx| {
+            tx.save_exercise(&bench())?;
+            tx.save_session(&session)?;
+            tx.save_activity(&run)?;
+            assert!(!tx.session_was_deleted(session.id())?, "just saved");
+            Ok(())
+        })
+    };
+    deleted(false)?;
+    delete()?;
+    deleted(false)?;
+    save()?;
+    deleted(false)?;
+    delete()?;
+    deleted(true)?;
+    save()?;
+    deleted(false)
+}
+
+/**
+ * An entry or set ID keeps naming its session after the set, the entry or
+ * the whole session is deleted.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn ids_belong_to_one_session_for_good<S: Store>(store: &S) -> Result<(), EngineError> {
+    let session = bench_session(&SeqIds::new());
+    let sets: Vec<SetId> = session
+        .exercises()
+        .iter()
+        .flat_map(SessionExercise::sets)
+        .map(|set| set.id)
+        .collect();
+    assert_eq!(sets.len(), 3);
+    let owned_by = |owner: Option<SessionId>| {
+        store.read(|tx| {
+            assert_eq!(tx.entry_owner(entry_id(1))?, owner);
+            for &set in &sets {
+                assert_eq!(tx.set_owner(set)?, owner);
+            }
+            assert_eq!(tx.entry_owner(entry_id(404))?, None);
+            assert_eq!(tx.set_owner(SetId::from_uuid(Uuid::from_u128(404)))?, None);
+            Ok(())
+        })
+    };
+    owned_by(None)?;
+    seed(store, &[bench()], std::slice::from_ref(&session))?;
+    owned_by(Some(session.id()))?;
+
+    let mut emptied = session.clone();
+    emptied.remove_exercise(entry_id(1));
+    seed(store, &[], &[emptied])?;
+    owned_by(Some(session.id()))?;
+    store.write(|tx| Ok(tx.delete_session(session.id())?))?;
+    owned_by(Some(session.id()))
 }

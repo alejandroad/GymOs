@@ -9,15 +9,19 @@
 
 mod compare;
 mod e1rm;
+mod feedback;
 mod pairing;
 mod scheme;
 mod signals;
+mod target;
 mod verdict;
 
 pub use e1rm::{E1RM_REP_CAP, E1rm};
+pub use feedback::{SetFeedback, SetReason, SetResult, set_feedback};
 pub use pairing::{Pair, Pairing, is_pairable, pair_sets};
 pub use scheme::{ProgressionScheme, RepRange, SchemeError};
 pub use signals::{Direction, Signal, Skipped, Volume};
+pub use target::{TARGET_VERSION, Target, TargetKind, TargetSet, target};
 pub use verdict::{
     ExerciseVerdict, SessionVerdict, Verdict, VerdictError, VerdictInput, exercise_verdict,
 };

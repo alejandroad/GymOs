@@ -12,8 +12,8 @@
  */
 
 use gymos_domain::{
-    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionId, TemplateId,
-    Timestamp,
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Name, Session, SessionExercise,
+    SessionExerciseId, SessionId, SetId, TemplateId, Timestamp,
 };
 
 use crate::command::{CommandId, CommandOutcome};
@@ -92,6 +92,36 @@ impl SessionHeader {
     }
 }
 
+/**
+ * What a list shows about a session, so a row says what the workout was
+ * without loading its sets. Adapters build it with [`SessionSummary::of`]
+ * or from one query per list, never one per session.
+ */
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    /** When it happened, and how it counts. */
+    pub header: SessionHeader,
+    /** Its title. */
+    pub title: Option<Name>,
+    /** The exercise of each entry, in order. One done twice is listed twice. */
+    pub exercises: Vec<ExerciseId>,
+    /** How many sets were logged, of any type. */
+    pub sets: usize,
+}
+
+impl SessionSummary {
+    /** The summary of a loaded session. */
+    pub fn of(session: &Session) -> Self {
+        let entries = session.exercises();
+        Self {
+            header: SessionHeader::of(session),
+            title: session.title().cloned(),
+            exercises: entries.iter().map(SessionExercise::exercise).collect(),
+            sets: entries.iter().map(|entry| entry.sets().len()).sum(),
+        }
+    }
+}
+
 /** Reads, inside either kind of transaction. */
 pub trait ReadTx {
     /**
@@ -155,6 +185,31 @@ pub trait ReadTx {
     ) -> Result<Vec<SessionHeader>, RepoError>;
 
     /**
+     * The same page as [`sessions_page`](ReadTx::sessions_page), with what a
+     * history list shows about each session.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn session_summaries(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionSummary>, RepoError>;
+
+    /**
+     * Every session without an end time, in the order of
+     * [`sessions_page`](ReadTx::sessions_page), wherever it falls among the
+     * finished ones.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn unfinished_sessions(&self) -> Result<Vec<SessionSummary>, RepoError>;
+
+    /**
      * Loads one activity.
      *
      * # Errors
@@ -178,6 +233,57 @@ pub trait ReadTx {
         before: Option<(Timestamp, ActivityId)>,
         limit: u16,
     ) -> Result<Vec<Activity>, RepoError>;
+
+    /**
+     * Lists every activity of every kind, in no particular order. An export
+     * must not miss any, so it doesn't go through a list of kinds that a new
+     * one could be left out of.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn activities(&self) -> Result<Vec<Activity>, RepoError>;
+
+    /**
+     * Whether a session with this ID was stored and then deleted. False for
+     * a live one and for one never stored, which
+     * [`session`](ReadTx::session) alone can't tell apart from a deleted one.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails.
+     */
+    fn session_was_deleted(&self, id: SessionId) -> Result<bool, RepoError>;
+
+    /**
+     * Whether an activity with this ID was stored and then deleted.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails.
+     */
+    fn activity_was_deleted(&self, id: ActivityId) -> Result<bool, RepoError>;
+
+    /**
+     * The session an entry ID belongs to, even if the entry or the session
+     * was deleted: an ID is never reused by another session.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or the stored row is invalid.
+     */
+    fn entry_owner(&self, id: SessionExerciseId) -> Result<Option<SessionId>, RepoError>;
+
+    /**
+     * The session a set ID belongs to, under the same rule as
+     * [`entry_owner`](ReadTx::entry_owner).
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or the stored row is invalid.
+     */
+    fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError>;
 }
 
 /** Writes, inside a [`Store::write`] transaction. */

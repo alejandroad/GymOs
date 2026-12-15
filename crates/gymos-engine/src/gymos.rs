@@ -9,8 +9,9 @@ use gymos_domain::{
 use crate::command::{Command, CommandOutcome};
 use crate::commands;
 use crate::error::EngineError;
-use crate::ports::{Ports, SessionHeader, Store};
-use crate::queries::{self, Baseline, SessionVerdicts};
+use crate::import::{ImportPreview, Snapshot};
+use crate::ports::{Ports, SessionSummary, Store};
+use crate::queries::{self, Baseline, EntryGuide, SessionVerdicts};
 
 /**
  * The GymOs engine: commands that change state and queries that read it,
@@ -42,6 +43,7 @@ impl<P: Ports> GymOs<P> {
      *   entry, set or exercise. A deleted one is missing.
      * - [`EngineError::Domain`] if a domain rule rejects the change, such as
      *   a set in the wrong tracking mode or an end time before the start.
+     * - [`EngineError::Import`] if an archive can't be imported.
      * - [`EngineError::Repo`] if the store fails.
      *
      * On any error nothing is written, not even the command's ID.
@@ -67,6 +69,27 @@ impl<P: Ports> GymOs<P> {
         entry: SessionExerciseId,
     ) -> Result<Option<Baseline>, EngineError> {
         self.store.read(|tx| queries::last_time(tx, session, entry))
+    }
+
+    /**
+     * What guides the logging of one entry: last time, the target for each
+     * set with the exercise's current scheme, the next set's target, and how
+     * each logged set compares. All from one snapshot.
+     *
+     * # Errors
+     *
+     * - [`EngineError::NotFound`] if the session, the entry or its exercise
+     *   is missing.
+     * - [`EngineError::Repo`] if the store fails or its data is
+     *   inconsistent.
+     */
+    pub fn entry_guide(
+        &self,
+        session: SessionId,
+        entry: SessionExerciseId,
+    ) -> Result<EntryGuide, EngineError> {
+        self.store
+            .read(|tx| queries::entry_guide(tx, session, entry))
     }
 
     /**
@@ -114,14 +137,14 @@ impl<P: Ports> GymOs<P> {
     }
 
     /**
-     * A page of session headers for a history list, newest first: by
+     * A page of session summaries for a history list, newest first: by
      * `started_at` (UTC), then by ID, both descending (the order "last
      * time" uses, DD-15). Unfinished and deload sessions are included.
      *
-     * `cursor` is the start time and ID of the last header of the previous
+     * `cursor` is the start time and ID of the last session of the previous
      * page; `None` starts from the newest session. Pages are keyed by
      * position, not by count, so logging a new session never shifts or
-     * repeats a later page. At most `limit` headers are returned; a page
+     * repeats a later page. At most `limit` are returned; a page
      * shorter than `limit` is the last one.
      *
      * # Errors
@@ -132,9 +155,22 @@ impl<P: Ports> GymOs<P> {
         &self,
         cursor: Option<(Timestamp, SessionId)>,
         limit: u16,
-    ) -> Result<Vec<SessionHeader>, EngineError> {
+    ) -> Result<Vec<SessionSummary>, EngineError> {
         self.store
             .read(|tx| queries::sessions_before(tx, cursor, limit))
+    }
+
+    /**
+     * Every session in progress, in the order of
+     * [`GymOs::sessions_before`]. There can be several, and one can be older
+     * than a finished session.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn unfinished_sessions(&self) -> Result<Vec<SessionSummary>, EngineError> {
+        self.store.read(|tx| queries::unfinished_sessions(tx))
     }
 
     /**
@@ -154,6 +190,35 @@ impl<P: Ports> GymOs<P> {
     ) -> Result<Vec<Activity>, EngineError> {
         self.store
             .read(|tx| queries::activities_before(tx, kind, cursor, limit))
+    }
+
+    /**
+     * Everything logged, as one consistent view: every live exercise,
+     * session and activity, in no particular order. A link to a deleted
+     * session is left out, because the session is too.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn export_snapshot(&self) -> Result<Snapshot, EngineError> {
+        self.store.read(|tx| queries::export_snapshot(tx))
+    }
+
+    /**
+     * What importing `snapshot` would do, without doing it. Pass the result
+     * to [`ImportArchive`](crate::ImportArchive) to import it.
+     *
+     * # Errors
+     *
+     * - [`EngineError::Import`] if the snapshot contradicts itself or names
+     *   something that doesn't exist. An item that differs from the stored
+     *   one is not an error here: it is
+     *   [`ImportPreview::conflict`](crate::ImportPreview::conflict).
+     * - [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn preview_import(&self, snapshot: &Snapshot) -> Result<ImportPreview, EngineError> {
+        self.store.read(|tx| queries::preview_import(tx, snapshot))
     }
 }
 

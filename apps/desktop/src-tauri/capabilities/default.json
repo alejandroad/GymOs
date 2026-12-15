@@ -20,13 +20,15 @@
     "allow-remove-exercise",
     "allow-delete-session",
     "allow-update-exercise",
-    "allow-last-time",
+    "allow-entry-guide",
     "allow-log-run",
     "allow-edit-run",
     "allow-delete-run",
     "allow-list-runs",
     "allow-export-archive",
     "allow-preview-import",
-    "allow-import-archive"
+    "allow-import-archive",
+    "allow-edit-session",
+    "allow-unfinished-sessions"
   ]
 }

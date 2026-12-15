@@ -193,8 +193,9 @@ fn closing_leaves_everything_in_the_main_file() {
     let app = startup.app().unwrap();
     gymos_desktop::handlers::start_session(
         &app,
+        Timestamp::new(0, UtcOffset::UTC),
         &gymos_domain::Uuid::from_u128(1).to_string(),
-        gymos_desktop::dto::NewSessionDto::default(),
+        &gymos_desktop::dto::NewSessionDto::default(),
     )
     .unwrap();
     drop(app);

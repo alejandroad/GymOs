@@ -13,10 +13,12 @@
 use core::fmt;
 
 use gymos_domain::{
-    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionId, Timestamp,
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionExerciseId,
+    SessionId, SetId, Timestamp,
 };
 use gymos_engine::{
-    CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, Store, WriteTx,
+    CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, SessionSummary,
+    Store, WriteTx,
 };
 use rusqlite::{Connection, TransactionBehavior};
 
@@ -104,6 +106,18 @@ impl ReadTx for SqliteRead<'_> {
         rows::sessions_page(self.conn, before, limit)
     }
 
+    fn session_summaries(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionSummary>, RepoError> {
+        rows::session_summaries(self.conn, before, limit)
+    }
+
+    fn unfinished_sessions(&self) -> Result<Vec<SessionSummary>, RepoError> {
+        rows::unfinished_sessions(self.conn)
+    }
+
     fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
         rows::load_activity(self.conn, id)
     }
@@ -115,6 +129,26 @@ impl ReadTx for SqliteRead<'_> {
         limit: u16,
     ) -> Result<Vec<Activity>, RepoError> {
         rows::activities_page(self.conn, kind, before, limit)
+    }
+
+    fn activities(&self) -> Result<Vec<Activity>, RepoError> {
+        rows::list_activities(self.conn)
+    }
+
+    fn session_was_deleted(&self, id: SessionId) -> Result<bool, RepoError> {
+        rows::session_was_deleted(self.conn, id)
+    }
+
+    fn activity_was_deleted(&self, id: ActivityId) -> Result<bool, RepoError> {
+        rows::activity_was_deleted(self.conn, id)
+    }
+
+    fn entry_owner(&self, id: SessionExerciseId) -> Result<Option<SessionId>, RepoError> {
+        rows::entry_owner(self.conn, id)
+    }
+
+    fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
+        rows::set_owner(self.conn, id)
     }
 }
 
@@ -143,6 +177,18 @@ impl ReadTx for SqliteWrite<'_> {
         rows::sessions_page(self.conn, before, limit)
     }
 
+    fn session_summaries(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionSummary>, RepoError> {
+        rows::session_summaries(self.conn, before, limit)
+    }
+
+    fn unfinished_sessions(&self) -> Result<Vec<SessionSummary>, RepoError> {
+        rows::unfinished_sessions(self.conn)
+    }
+
     fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
         rows::load_activity(self.conn, id)
     }
@@ -154,6 +200,26 @@ impl ReadTx for SqliteWrite<'_> {
         limit: u16,
     ) -> Result<Vec<Activity>, RepoError> {
         rows::activities_page(self.conn, kind, before, limit)
+    }
+
+    fn activities(&self) -> Result<Vec<Activity>, RepoError> {
+        rows::list_activities(self.conn)
+    }
+
+    fn session_was_deleted(&self, id: SessionId) -> Result<bool, RepoError> {
+        rows::session_was_deleted(self.conn, id)
+    }
+
+    fn activity_was_deleted(&self, id: ActivityId) -> Result<bool, RepoError> {
+        rows::activity_was_deleted(self.conn, id)
+    }
+
+    fn entry_owner(&self, id: SessionExerciseId) -> Result<Option<SessionId>, RepoError> {
+        rows::entry_owner(self.conn, id)
+    }
+
+    fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
+        rows::set_owner(self.conn, id)
     }
 }
 

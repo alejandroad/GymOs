@@ -14,7 +14,7 @@ export const commands = {
 	listExercises: (options?: InvokeOptions) => typedError<ExerciseDto[], IpcError>(__TAURI_INVOKE("list_exercises", undefined, options)),
 	/**  Creates an exercise; returns its ID.  */
 	createExercise: (commandId: string, exercise: NewExerciseDto, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("create_exercise", { commandId, exercise }, options)),
-	/**  Starts a session now; returns its ID.  */
+	/**  Starts a session, empty or repeating a past one; returns its ID.  */
 	startSession: (commandId: string, session: NewSessionDto, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("start_session", { commandId, session }, options)),
 	/**  Adds an exercise to a session; returns the entry's ID.  */
 	addExercise: (commandId: string, session: string, exercise: string, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("add_exercise", { commandId, session, exercise }, options)),
@@ -22,8 +22,8 @@ export const commands = {
 	logSet: (commandId: string, session: string, entry: string, set: NewSetDto, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("log_set", { commandId, session, entry, set }, options)),
 	/**  Marks or unmarks a session as a deload.  */
 	setDeload: (commandId: string, session: string, deload: boolean, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("set_deload", { commandId, session, deload }, options)),
-	/**  Finishes a session now.  */
-	finishSession: (commandId: string, session: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("finish_session", { commandId, session }, options)),
+	/**  Finishes a session, now unless `endedAt` says when, without its empty exercises.  */
+	finishSession: (commandId: string, session: string, endedAt: TimestampDto | null, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("finish_session", { commandId, session, endedAt }, options)),
 	/**  One whole session.  */
 	getSession: (session: string, options?: InvokeOptions) => typedError<SessionDto, IpcError>(__TAURI_INVOKE("get_session", { session }, options)),
 	/**  A page of history, newest first.  */
@@ -40,8 +40,8 @@ export const commands = {
 	deleteSession: (commandId: string, session: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("delete_session", { commandId, session }, options)),
 	/**  Replaces an exercise's name and scheme.  */
 	updateExercise: (commandId: string, exercise: string, changes: ExerciseChangesDto, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("update_exercise", { commandId, exercise, changes }, options)),
-	/**  What an entry is compared with, or `null` the first time.  */
-	lastTime: (session: string, entry: string, options?: InvokeOptions) => typedError<BaselineDto | null, IpcError>(__TAURI_INVOKE("last_time", { session, entry }, options)),
+	/**  Last time, what to beat and how each logged set compares, for one entry.  */
+	entryGuide: (session: string, entry: string, options?: InvokeOptions) => typedError<EntryGuideDto, IpcError>(__TAURI_INVOKE("entry_guide", { session, entry }, options)),
 	/**  Logs a run; returns its ID. Without `startedAt`, it just ended.  */
 	logRun: (commandId: string, startedAt: TimestampDto | null, run: RunValuesDto, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("log_run", { commandId, startedAt, run }, options)),
 	/**  Replaces a run with complete new values.  */
@@ -61,6 +61,10 @@ export const commands = {
 	previewImport: (options?: InvokeOptions) => typedError<ImportPreviewDto | null, IpcError>(__TAURI_INVOKE("preview_import", undefined, options)),
 	/**  Imports the file that `preview_import` called `preview`.  */
 	importArchive: (commandId: string, preview: number, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("import_archive", { commandId, preview }, options)),
+	/**  Replaces a session's title, note and times.  */
+	editSession: (commandId: string, session: string, changes: SessionChangesDto, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("edit_session", { commandId, session, changes }, options)),
+	/**  Every session in progress, newest first.  */
+	unfinishedSessions: (options?: InvokeOptions) => typedError<SessionSummaryDto[], IpcError>(__TAURI_INVOKE("unfinished_sessions", undefined, options)),
 };
 
 /* Types */
@@ -151,6 +155,22 @@ export type EffortTextDto = {
 	value: string,
 };
 
+/**  What guides the logging of one entry, from one snapshot.  */
+export type EntryGuideDto = {
+	/**  The entry.  */
+	entry: string,
+	/**  What it is compared with, sets included, or `null` the first time.  */
+	baseline: BaselineDto | null,
+	/**  Whether the exercise has a progression scheme; targets need one.  */
+	hasScheme: boolean,
+	/**  What to beat on each set, if there is a target.  */
+	target: TargetDto | null,
+	/**  The next set's target, for each type it can be logged as.  */
+	next: NextTargetsDto,
+	/**  How each logged set compares. Sets with nothing to compare are left out.  */
+	feedback: SetFeedbackDto[],
+};
+
 /**  Whether an entry got a verdict.  */
 export type EntryOutcomeDto = 
 /**  The verdict, with every signal that explains it.  */
@@ -203,6 +223,8 @@ export type ErrorCode =
 "SET_NOT_FOUND" | 
 /**  A session's end would be before its start.  */
 "ENDS_BEFORE_START" | 
+/**  An end time was given for a session in progress.  */
+"SESSION_NOT_FINISHED" | 
 /**  A set's measurements don't fit the exercise's tracking mode.  */
 "MODE_MISMATCH" | 
 /**  An entry with this ID is already in the session.  */
@@ -404,10 +426,19 @@ export type NewExerciseDto = {
 	scheme: SchemeDto | null,
 };
 
-/**  A session to start now, on the shell's clock.  */
+/**  A session to start.  */
 export type NewSessionDto = {
 	/**  An optional title, 1–100 characters on one line.  */
 	title: string | null,
+	/**  When it started, if it already happened; `null` for now.  */
+	startedAt: TimestampDto | null,
+	/**
+	 * 
+	 *      * A session to repeat: its exercises and, without a `title`, its title
+	 *      * are copied. Its sets are not.
+	 *      
+	 */
+	repeat: string | null,
 };
 
 /**  A set's complete values, to log a new set or to correct one (C-3).  */
@@ -420,6 +451,29 @@ export type NewSetDto = {
 	effort: EffortDto | null,
 	/**  A note, up to 2000 characters.  */
 	note: string | null,
+};
+
+/**  A set to aim for, in the values `log_set` takes.  */
+export type NextTargetDto = {
+	/**  The load.  */
+	load: LoadDto,
+	/**  The reps.  */
+	reps: number,
+};
+
+/**
+ * 
+ *  * The next set's target by the type it is logged as: a top set is compared
+ *  * with last time's top set first. `null` when nothing is left to beat.
+ *  
+ */
+export type NextTargetsDto = {
+	/**  If the next set is a top set.  */
+	topSet: NextTargetDto | null,
+	/**  If it is a working set.  */
+	working: NextTargetDto | null,
+	/**  If it is taken to failure.  */
+	failure: NextTargetDto | null,
 };
 
 /**  Where the next page of runs starts: the last run already shown.  */
@@ -534,8 +588,25 @@ export type SchemeDto = {
 
 /**
  * 
+ *  * The complete new details of a session: a `null` title or note clears it.
+ *  * Only `endedAt` is different, because an edit never reopens a session.
+ *  
+ */
+export type SessionChangesDto = {
+	/**  Its title, 1–100 characters on one line.  */
+	title: string | null,
+	/**  A note on the whole session.  */
+	note: string | null,
+	/**  When it started.  */
+	startedAt: TimestampDto,
+	/**  When it ended; `null` keeps the end as it is.  */
+	endedAt: TimestampDto | null,
+};
+
+/**
+ * 
  *  * Where the next history page starts: the start time and ID of the last
- *  * header already shown (keyset pagination, T-6).
+ *  * session already shown (keyset pagination, T-6).
  *  
  */
 export type SessionCursorDto = {
@@ -581,8 +652,21 @@ export type SessionEntryDto = {
 	sets: LoggedSetDto[],
 };
 
-/**  A session in a history list, without its sets.  */
-export type SessionHeaderDto = {
+/**  One page of history, newest first.  */
+export type SessionPageDto = {
+	/**  The sessions, newest first.  */
+	sessions: SessionSummaryDto[],
+	/**
+	 * 
+	 *      * The cursor for the next page, or `null` when this page wasn't full
+	 *      * and so was the last.
+	 *      
+	 */
+	next: SessionCursorDto | null,
+};
+
+/**  A session in a list: what it was, without its sets.  */
+export type SessionSummaryDto = {
 	/**  The session's ID.  */
 	id: string,
 	/**  When it started.  */
@@ -593,19 +677,12 @@ export type SessionHeaderDto = {
 	template: string | null,
 	/**  Whether it is marked as a deload.  */
 	deload: boolean,
-};
-
-/**  One page of history, newest first.  */
-export type SessionPageDto = {
-	/**  The sessions, newest first.  */
-	sessions: SessionHeaderDto[],
-	/**
-	 * 
-	 *      * The cursor for the next page, or `null` when this page wasn't full
-	 *      * and so was the last.
-	 *      
-	 */
-	next: SessionCursorDto | null,
+	/**  Its title, if any.  */
+	title: string | null,
+	/**  The exercise of each entry, in order; one done twice is there twice.  */
+	exercises: string[],
+	/**  How many sets were logged, warm-ups included.  */
+	sets: number,
 };
 
 /**  The verdicts for every entry of one session.  */
@@ -616,6 +693,16 @@ export type SessionVerdictsDto = {
 	entries: EntryVerdictDto[],
 	/**  How many entries got each verdict ("4 of 6 progressed").  */
 	tally: TallyDto,
+};
+
+/**  One logged set compared with the set it pairs with.  */
+export type SetFeedbackDto = {
+	/**  The logged set's ID.  */
+	set: string,
+	/**  How it compares.  */
+	result: SetResultDto,
+	/**  What decided that.  */
+	reason: SetReasonDto,
 };
 
 /**  What was measured in a set, tagged by tracking mode.  */
@@ -666,6 +753,66 @@ reps: number } |
 reps: number; 
 /**  The window in seconds.  */
 seconds: number };
+
+/**  What decided a label, with every number a sentence needs already worked out.  */
+export type SetReasonDto = 
+/**  Other reps at the same load.  */
+{ kind: "reps"; 
+/**  Last time's reps.  */
+before: number; 
+/**  This time's reps.  */
+after: number; 
+/**  How many more or fewer, without a sign.  */
+change: number } | 
+/**  Another load for the same reps.  */
+{ kind: "load"; 
+/**  Last time's load.  */
+before: LoadTextDto; 
+/**  This time's load.  */
+after: LoadTextDto; 
+/**  How much more or less, without a sign; `null` across units.  */
+change: LoadTextDto | null } | 
+/**  The same work, rated both times.  */
+{ kind: "effort"; 
+/**  Last time's effort.  */
+before: EffortTextDto; 
+/**  This time's effort.  */
+after: EffortTextDto } | 
+/**  The same work, not rated both times.  */
+{ kind: "same" } | 
+/**  A new top load within the scheme's rep range.  */
+{ kind: "loadStep"; 
+/**  Last time's top load.  */
+before: LoadTextDto; 
+/**  This time's load.  */
+after: LoadTextDto } | 
+/**  Load and reps both changed, so the estimated 1RM decided.  */
+{ kind: "e1rm"; 
+/**  Last time's estimate, to two decimals.  */
+before: string; 
+/**  This time's estimate, to two decimals.  */
+after: string; 
+/**  The unit of both: this set's.  */
+unit: WeightUnitDto } | 
+/**  It reached its step target, though no other rule calls it better.  */
+{ kind: "stepTarget"; 
+/**  The target's load.  */
+load: LoadTextDto; 
+/**  The target's reps.  */
+reps: number } | 
+/**  A set above the rep cap has no estimated 1RM to compare.  */
+{ kind: "aboveRepCap" };
+
+/**  How a set compares with last time.  */
+export type SetResultDto = 
+/**  Better.  */
+"beat" | 
+/**  The same.  */
+"matched" | 
+/**  Less. Information, not a failure.  */
+"below" | 
+/**  The two sets can't be compared.  */
+"incomparable";
 
 /**  The role a set played.  */
 export type SetTypeDto = 
@@ -812,6 +959,49 @@ export type TallyDto = {
 	deload: number,
 };
 
+/**  A target for every set of last time that counts, and what explains it.  */
+export type TargetDto = {
+	/**  Which rule produced it.  */
+	kind: TargetKindDto,
+	/**  The bottom of the rep range.  */
+	minReps: number,
+	/**  The top of the rep range.  */
+	maxReps: number,
+	/**  Whether hitting it brings every set to the top of the range.  */
+	completesRange: boolean,
+	/**  One per set, in order.  */
+	sets: TargetSetDto[],
+	/**  The version of the target rules.  */
+	version: number,
+};
+
+/**  Which rule produced a target.  */
+export type TargetKindDto = 
+/**  Every set reached the top of the range: more load, fewer reps.  */
+"step" | 
+/**  The same loads, with one more rep where the range isn't complete.  */
+"hold";
+
+/**  What to aim for on one set, next to what it was last time.  */
+export type TargetSetDto = {
+	/**  The set, counting from 1 among the sets that are compared.  */
+	setNumber: number,
+	/**  The type last time's set had.  */
+	setType: SetTypeDto,
+	/**  The load to use.  */
+	load: LoadDto,
+	/**  The reps to reach.  */
+	reps: number,
+	/**  Last time's load.  */
+	lastLoad: LoadDto,
+	/**  Last time's reps.  */
+	lastReps: number,
+	/**  Whether it aims for more reps than last time.  */
+	moreReps: boolean,
+	/**  The load added, or `null` on a hold.  */
+	added: LoadDto | null,
+};
+
 /**  A UTC instant and the offset the user was in.  */
 export type TimestampDto = {
 	/**
@@ -887,7 +1077,7 @@ export type MockCommandHandlers = {
     addExercise: (args: { commandId: string; session: string; exercise: string }) => string | Promise<string>,
     logSet: (args: { commandId: string; session: string; entry: string; set: NewSetDto }) => string | Promise<string>,
     setDeload: (args: { commandId: string; session: string; deload: boolean }) => null | Promise<null>,
-    finishSession: (args: { commandId: string; session: string }) => null | Promise<null>,
+    finishSession: (args: { commandId: string; session: string; endedAt: TimestampDto | null }) => null | Promise<null>,
     getSession: (args: { session: string }) => SessionDto | Promise<SessionDto>,
     listSessions: (args: { cursor: SessionCursorDto | null; limit: number }) => SessionPageDto | Promise<SessionPageDto>,
     sessionVerdicts: (args: { session: string }) => SessionVerdictsDto | Promise<SessionVerdictsDto>,
@@ -896,7 +1086,7 @@ export type MockCommandHandlers = {
     removeExercise: (args: { commandId: string; session: string; entry: string }) => null | Promise<null>,
     deleteSession: (args: { commandId: string; session: string }) => null | Promise<null>,
     updateExercise: (args: { commandId: string; exercise: string; changes: ExerciseChangesDto }) => null | Promise<null>,
-    lastTime: (args: { session: string; entry: string }) => BaselineDto | null | Promise<BaselineDto | null>,
+    entryGuide: (args: { session: string; entry: string }) => EntryGuideDto | Promise<EntryGuideDto>,
     logRun: (args: { commandId: string; startedAt: TimestampDto | null; run: RunValuesDto }) => string | Promise<string>,
     editRun: (args: { commandId: string; run: string; startedAt: TimestampDto; values: RunValuesDto }) => null | Promise<null>,
     deleteRun: (args: { commandId: string; run: string }) => null | Promise<null>,
@@ -904,6 +1094,8 @@ export type MockCommandHandlers = {
     exportArchive: () => ExportedDto | null | Promise<ExportedDto | null>,
     previewImport: () => ImportPreviewDto | null | Promise<ImportPreviewDto | null>,
     importArchive: (args: { commandId: string; preview: number }) => null | Promise<null>,
+    editSession: (args: { commandId: string; session: string; changes: SessionChangesDto }) => null | Promise<null>,
+    unfinishedSessions: () => SessionSummaryDto[] | Promise<SessionSummaryDto[]>,
 };
 
 /**
@@ -946,7 +1138,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "remove_exercise": return mockCommandHandler(mockHandlers.removeExercise, "remove_exercise", args);
             case "delete_session": return mockCommandHandler(mockHandlers.deleteSession, "delete_session", args);
             case "update_exercise": return mockCommandHandler(mockHandlers.updateExercise, "update_exercise", args);
-            case "last_time": return mockCommandHandler(mockHandlers.lastTime, "last_time", args);
+            case "entry_guide": return mockCommandHandler(mockHandlers.entryGuide, "entry_guide", args);
             case "log_run": return mockCommandHandler(mockHandlers.logRun, "log_run", args);
             case "edit_run": return mockCommandHandler(mockHandlers.editRun, "edit_run", args);
             case "delete_run": return mockCommandHandler(mockHandlers.deleteRun, "delete_run", args);
@@ -954,6 +1146,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "export_archive": return mockCommandHandler(mockHandlers.exportArchive, "export_archive", args);
             case "preview_import": return mockCommandHandler(mockHandlers.previewImport, "preview_import", args);
             case "import_archive": return mockCommandHandler(mockHandlers.importArchive, "import_archive", args);
+            case "edit_session": return mockCommandHandler(mockHandlers.editSession, "edit_session", args);
+            case "unfinished_sessions": return mockCommandHandler(mockHandlers.unfinishedSessions, "unfinished_sessions", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

@@ -1,0 +1,379 @@
+{
+  "format": "gymos-archive",
+  "version": 1,
+  "exportedAt": "2026-12-13T18:04:05.678-06:00",
+  "exercises": [
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e1",
+      "name": "Bench Press",
+      "mode": "weight_reps",
+      "scheme": {
+        "minReps": 6,
+        "maxReps": 8,
+        "increment": {
+          "value": "2.5",
+          "unit": "kg"
+        }
+      }
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e2",
+      "name": "Push-up",
+      "mode": "bodyweight_reps"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e3",
+      "name": "Weighted Pull-up",
+      "mode": "weighted_bodyweight",
+      "scheme": {
+        "minReps": 5,
+        "maxReps": 5,
+        "increment": {
+          "value": "5",
+          "unit": "lb"
+        }
+      }
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e4",
+      "name": "Assisted Dip",
+      "mode": "assisted_bodyweight"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e5",
+      "name": "Plank",
+      "mode": "duration"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e6",
+      "name": "Farmer's Carry",
+      "mode": "distance_load"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e7",
+      "name": "Burpees",
+      "mode": "reps_only"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-0000000000e8",
+      "name": "Balanceo con pesa rusa 深",
+      "mode": "time_reps"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "019b0000-0000-7000-8000-000000000501",
+      "startedAt": "2026-12-01T07:30:00.000-06:00",
+      "endedAt": "2026-12-01T08:45:30.250-06:00",
+      "title": "Everything day",
+      "template": "019b0000-0000-7000-8000-000000000701",
+      "deload": false,
+      "note": "felt strong\nslept well 💪",
+      "source": "manual",
+      "entries": [
+        {
+          "id": "019b0000-0000-7000-8000-000000000a01",
+          "exercise": "019b0000-0000-7000-8000-0000000000e1",
+          "mode": "weight_reps",
+          "note": "cue:\tbrace",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b01",
+              "type": "warmup",
+              "load": {
+                "value": "0",
+                "unit": "kg"
+              },
+              "reps": 10
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b02",
+              "type": "working",
+              "load": {
+                "value": "102.5",
+                "unit": "kg"
+              },
+              "reps": 6,
+              "effort": {
+                "rpe": "8.5"
+              },
+              "note": "paused \"soft\" touch"
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b03",
+              "type": "top_set",
+              "load": {
+                "value": "231.25",
+                "unit": "lb"
+              },
+              "reps": 3,
+              "effort": {
+                "rpe": "10"
+              }
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b04",
+              "type": "backoff",
+              "load": {
+                "value": "90",
+                "unit": "kg"
+              },
+              "reps": 8,
+              "effort": {
+                "rir": 2
+              }
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b05",
+              "type": "drop",
+              "load": {
+                "value": "60.05",
+                "unit": "kg"
+              },
+              "reps": 12
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b06",
+              "type": "failure",
+              "load": {
+                "value": "60.05",
+                "unit": "kg"
+              },
+              "reps": 7,
+              "effort": {
+                "rir": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a02",
+          "exercise": "019b0000-0000-7000-8000-0000000000e2",
+          "mode": "bodyweight_reps",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b07",
+              "type": "working",
+              "reps": 25
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a03",
+          "exercise": "019b0000-0000-7000-8000-0000000000e3",
+          "mode": "weighted_bodyweight",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b08",
+              "type": "working",
+              "addedLoad": {
+                "value": "45",
+                "unit": "lb"
+              },
+              "reps": 5
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a04",
+          "exercise": "019b0000-0000-7000-8000-0000000000e4",
+          "mode": "assisted_bodyweight",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b09",
+              "type": "working",
+              "assistance": {
+                "value": "15",
+                "unit": "kg"
+              },
+              "reps": 8
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a05",
+          "exercise": "019b0000-0000-7000-8000-0000000000e5",
+          "mode": "duration",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b0a",
+              "type": "working",
+              "durationSeconds": 90
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b0b",
+              "type": "working",
+              "load": {
+                "value": "10",
+                "unit": "kg"
+              },
+              "durationSeconds": 45
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a06",
+          "exercise": "019b0000-0000-7000-8000-0000000000e6",
+          "mode": "distance_load",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b0c",
+              "type": "working",
+              "load": {
+                "value": "32",
+                "unit": "kg"
+              },
+              "distanceMetres": "40"
+            },
+            {
+              "id": "019b0000-0000-7000-8000-000000000b0d",
+              "type": "working",
+              "load": {
+                "value": "32",
+                "unit": "kg"
+              },
+              "durationSeconds": 41,
+              "distanceMetres": "36.576"
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a07",
+          "exercise": "019b0000-0000-7000-8000-0000000000e7",
+          "mode": "reps_only",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b0e",
+              "type": "working",
+              "reps": 20
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a08",
+          "exercise": "019b0000-0000-7000-8000-0000000000e8",
+          "mode": "time_reps",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b0f",
+              "type": "working",
+              "reps": 15,
+              "durationSeconds": 60
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "019b0000-0000-7000-8000-000000000502",
+      "startedAt": "2026-12-08T07:30:00.000-06:00",
+      "endedAt": "2026-12-08T07:30:00.000-06:00",
+      "template": "019b0000-0000-7000-8000-000000000701",
+      "deload": true,
+      "source": "manual",
+      "entries": [
+        {
+          "id": "019b0000-0000-7000-8000-000000000a09",
+          "exercise": "019b0000-0000-7000-8000-0000000000e1",
+          "mode": "weight_reps",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b10",
+              "type": "working",
+              "load": {
+                "value": "60",
+                "unit": "kg"
+              },
+              "reps": 8
+            }
+          ]
+        },
+        {
+          "id": "019b0000-0000-7000-8000-000000000a0a",
+          "exercise": "019b0000-0000-7000-8000-0000000000e1",
+          "mode": "weight_reps",
+          "sets": []
+        }
+      ]
+    },
+    {
+      "id": "019b0000-0000-7000-8000-000000000503",
+      "startedAt": "2024-02-29T23:59:59.999+05:45",
+      "endedAt": "2024-03-01T00:30:00.000+05:45",
+      "title": "Día de pierna",
+      "deload": false,
+      "source": {
+        "import": {
+          "format": "strong",
+          "importerVersion": 3
+        }
+      },
+      "entries": [
+        {
+          "id": "019b0000-0000-7000-8000-000000000a0b",
+          "exercise": "019b0000-0000-7000-8000-0000000000e1",
+          "mode": "weight_reps",
+          "sets": [
+            {
+              "id": "019b0000-0000-7000-8000-000000000b11",
+              "type": "working",
+              "load": {
+                "value": "205.5",
+                "unit": "lb"
+              },
+              "reps": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "019b0000-0000-7000-8000-000000000504",
+      "startedAt": "2026-12-13T17:55:00.000+00:00",
+      "deload": false,
+      "source": "manual",
+      "entries": []
+    }
+  ],
+  "activities": [
+    {
+      "id": "019b0000-0000-7000-8000-000000000c01",
+      "kind": "run",
+      "startedAt": "2026-12-06T08:00:00.000-06:00",
+      "elapsedSeconds": 7200,
+      "movingSeconds": 6960,
+      "distanceMetres": "21097.5",
+      "elevationGainMetres": 184,
+      "averageHeartRate": 151,
+      "maxHeartRate": 178,
+      "energyKcal": 1400,
+      "perceivedEffort": 7,
+      "environment": "outdoor",
+      "title": "Sunday long run",
+      "note": "negative split\nwindy — ünïcödé",
+      "source": "manual"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-000000000c02",
+      "kind": "run",
+      "startedAt": "2026-12-09T18:15:30.000-06:00",
+      "elapsedSeconds": 1500,
+      "source": "manual"
+    },
+    {
+      "id": "019b0000-0000-7000-8000-000000000c03",
+      "kind": "strength_training",
+      "startedAt": "2026-12-01T07:29:00.000-06:00",
+      "elapsedSeconds": 4600,
+      "averageHeartRate": 118,
+      "environment": "indoor",
+      "linkedSession": "019b0000-0000-7000-8000-000000000501",
+      "source": {
+        "import": {
+          "format": "garmin_activities",
+          "importerVersion": 1
+        }
+      }
+    }
+  ]
+}

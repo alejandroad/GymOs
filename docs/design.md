@@ -1,6 +1,6 @@
 # GymOs: Design Decisions (Rust + Tauri)
 
-**Status:** Accepted · **Date:** 2026-11-03 · **Updated:** 2026-12-04 (corrections and runs, PROMPT-5: DD-02, DD-04 schemas v2 and v3, DD-06, DD-07, DD-14 and DD-15 amended) · 2026-11-25 (the desktop shell, PROMPT-4: DD-02, DD-05, DD-06, DD-07 and DD-11 implemented; DD-03 list queries; open question 1 resolved) · 2026-11-19 (DD-04 implemented: the SQLite store; DD-15 replays return the original outcome) · 2026-11-16 (DD-13 implemented; DD-15 added and implemented; DD-03 port shapes; open questions 2 and 4 resolved) · **Owner:** Alejandro
+**Status:** Accepted · **Date:** 2026-11-03 · **Updated:** 2026-12-14 (better workouts, PROMPT-7: DD-17 added; DD-06, DD-07, DD-13 and DD-15 amended) · 2026-12-04 (corrections and runs, PROMPT-5: DD-02, DD-04 schemas v2 and v3, DD-06, DD-07, DD-14 and DD-15 amended) · 2026-11-25 (the desktop shell, PROMPT-4: DD-02, DD-05, DD-06, DD-07 and DD-11 implemented; DD-03 list queries; open question 1 resolved) · 2026-11-19 (DD-04 implemented: the SQLite store; DD-15 replays return the original outcome) · 2026-11-16 (DD-13 implemented; DD-15 added and implemented; DD-03 port shapes; open questions 2 and 4 resolved) · **Owner:** Alejandro
 **Supersedes:** the stack, platform and workflow parts of `docs/HANDOFF.md` v1.5 (D6, D11, D15, D23, rules 13 and 15, the E0 tickets) and ADR 0001 (local Node server with `node:sqlite`).
 **Unchanged:** the product. The principles (§1.2), the core loop (§1.3) and the product spec (§3), now in [`docs/product.md`](product.md), still define what GymOs does. This document defines how it is built.
 
@@ -35,6 +35,8 @@
 | DD-13 | Overload verdicts | Verdict + signal list (bool derived); exact integer e1RM; `LoadStep` for double progression; deloads never a baseline |
 | DD-14 | Profile and records | Stats page is a view; measurements are time series; custom metrics; one `Record` type: open subjects × closed kinds |
 | DD-15 | Engine writes and baselines | Every write is an idempotent `Command`; "last time" is template-first, then same exercise; verdicts are computed on read |
+| DD-16 | Open archive | One versioned JSON file holds everything logged; import adds what is missing, or refuses the whole file; it never overwrites or revives anything |
+| DD-17 | Targets and set feedback | Pure rules over the verdict's baseline: double progression says what to beat, and each set is labelled beat, matched or below; computed on read |
 
 ---
 
@@ -85,6 +87,7 @@
 | Helper classes (business logic) | Pure functions and types in modules | `gymos-domain` | `std`, `thiserror`, small pure crates | I/O, SQLite, Tauri, time sources, the OS |
 | GymOs main / engine | `GymOs` struct with command and query methods; repository traits | `gymos-engine` | `gymos-domain` | SQLite, Tauri |
 | Impl layer | Structs implementing the engine's traits | `gymos-store` | `gymos-engine`, `gymos-domain`, `rusqlite` | Tauri, UI |
+| Open format | `encode` and `decode`: bytes ⇄ domain values | `gymos-archive` | `gymos-domain`, `serde`, `serde_json`, `schemars` | the engine, SQLite, Tauri, files |
 | Endpoints | `#[tauri::command]` functions | `gymos-desktop` | all crates above | business rules |
 | UI | React components | `ui/` | generated types, IPC client | the database, business rules |
 
@@ -104,6 +107,8 @@
 - **Clock and IDs.** `Clock::now() -> Timestamp`; `IdGen::next_id() -> Uuid`, wrapped by the engine in the right ID type. The domain re-exports `Uuid`, so the engine needs no direct `uuid` dependency.
   - **The real adapters live in the shell** (amended 2026-11-25, PROMPT-4 T-5). `SystemClock` reads the instant and the OS time zone's offset in one `jiff::ZonedDateTime::now()` call, which works in a multi-threaded process on Windows and macOS; it never goes backwards within a process, so a wall-clock correction can't make a session end before it starts. `UuidV7` is `Uuid::now_v7()`, whose shared context keeps IDs strictly increasing within one millisecond and across threads (DD-15's tie-break needs that). `clippy.toml` disallows both calls, and `Uuid::now_v7`, everywhere else; each adapter opts out once.
 - **List queries** (amended 2026-11-25, PROMPT-4 T-6). `ReadTx` gained `exercises()` (every exercise, unordered) and `sessions_page(before, limit)` (headers newest first by `started_at` UTC then ID, both descending, strictly after the cursor: keyset pagination on the `sessions_by_start` index, checked by a query-plan test). `GymOs` gained `exercises()` (ordered by name ignoring case, then exact name, then ID), `session(id)` and `sessions_before(cursor, limit)`. Contract scenarios hold the fake and SQLite to the same order and boundaries.
+- **Archive reads** (amended 2026-12-13, PROMPT-6). `ReadTx` gained `activities()` (every kind, so an export can't miss a new one), `session_was_deleted(id)` and `activity_was_deleted(id)` (an import must tell "deleted here" from "never seen", DD-16), and `entry_owner(id)` and `set_owner(id)` (an entry or set ID names one session for good, S-3). Nothing else can see a tombstone.
+- **The archive format is its own crate** (amended 2026-12-13, PROMPT-6). `gymos-archive` depends only on the domain, so the format can't follow the database or the engine by accident, and the engine doesn't know the format exists: it works on a `Snapshot` of domain values. The shell connects the two.
 
 ### DD-04 · Storage: rusqlite
 - **`bundled` feature:** ships its own SQLite, so Windows and macOS behave identically.
@@ -154,6 +159,9 @@
 **Implemented** (amended 2026-11-25, PROMPT-4 T-7, T-11):
 - **One command per action** (the list is `command_names.rs`), each an `async fn` that runs its handler on Tauri's blocking pool (`spawn_blocking`; a non-async command would run on the main thread). A panic there becomes `INTERNAL` and the store rolls back (S-1). Handlers are plain functions generic over `P: Ports`, so tests drive them over SQLite without a Tauri runtime.
 - **Every command needs a permission.** `build.rs` declares the commands in an app manifest, from the same list (`command_names.rs`) tests compare with the registered commands, the bindings and the capability. `capabilities/default.json` grants the `main` window exactly those `allow-…` permissions and nothing from `core:` (the UI only invokes the app's own commands). No plugin exposes anything to JavaScript.
+- **One read for the exercise card** (amended 2026-12-14, PROMPT-7). `entry_guide` replaced `last_time`. It returns the baseline, the target, the next target for each pairable set type and each set's feedback, all from one snapshot, so the card never shows a target from one read next to "last time" from another. `edit_session` and `unfinished_sessions` were added, and `list_sessions` returns a summary of each workout (its exercises and number of sets) from one query per page.
+- **Dates the user enters are checked in the shell**, which has the clock: a start or an end in the future is `INVALID_INPUT`, because such a session would never be anyone's "last time". So is any year before 1900: a date field turns two digits into the year 26.
+- **File dialogs are opened from Rust only** (amended 2026-12-13, PROMPT-6 A-6). `export_archive` and `preview_import` open the operating system's dialog through `tauri-plugin-dialog`, whose permissions are never granted to the web view, and read or write the file themselves. No path crosses IPC in either direction: the UI gets a file's name, and names a previewed import by a number. A cancelled dialog returns `null`. The plugin replaces `window.alert` and `window.confirm` with calls the UI has no permission for, so ESLint bans them.
 - **CSP:** `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `connect-src ipc: http://ipc.localhost`, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, `form-action 'none'`. The Vite build emits no inline script or style. A separate `devCsp` allows what Vite's hot reload needs (`'unsafe-inline'` and `ws://localhost:5173`) in development only.
 - `freezePrototype: true` and `withGlobalTauri: false`. Devtools are only in debug builds (Tauri's default).
 - **DTOs** live in the shell; no kernel crate derives `serde` or `specta` (kernel-architecture §5.5). JSON is camelCase, IDs are UUID strings, enums are tagged unions, and no float crosses either way. `TryFrom<Dto>` runs the domain constructors, so a rejected value is `INVALID_INPUT` with the field's camelCase path (`set.metrics.reps`). Input DTOs deny unknown fields.
@@ -170,14 +178,18 @@
 | `gymos-desktop` | Maps `EngineError` once into a serializable `IpcError { code, message }` | Stable codes; no internals reach the UI |
 | `ui/` | Switches on `code` (generated type) | Never parses message strings |
 
-**The IPC codes** (implemented 2026-11-25, PROMPT-4 T-7). `IpcError { code, message, field }`: the message is a generic English sentence per code, never an internal detail, and `field` is set only for `INVALID_INPUT`. The UI keeps its own wording per code. Each mapping is an exhaustive `match` with no `_` arm, so a new variant can't compile until it has a code, and a test constructs every variant.
+**The IPC codes** (implemented 2026-11-25, PROMPT-4 T-7). `IpcError { code, message, field }`: the message is a generic English sentence per code, never an internal detail, and `field` is set only for `INVALID_INPUT` and, since PROMPT-6, `ARCHIVE_INVALID`. The UI keeps its own wording per code. Each mapping is an exhaustive `match` with no `_` arm, so a new variant can't compile until it has a code, and a test constructs every variant.
 
 | `ErrorCode` | From |
 |---|---|
 | `INVALID_INPUT` | A DTO the domain constructors reject (`field` set) |
 | `EXERCISE_NOT_FOUND`, `SESSION_NOT_FOUND`, `ENTRY_NOT_FOUND`, `SET_NOT_FOUND`, `ACTIVITY_NOT_FOUND` | `EngineError::NotFound(Missing::…)` |
 | `ENDS_BEFORE_START`, `MODE_MISMATCH`, `DUPLICATE_ENTRY` | `EngineError::Domain(DomainError::Session(…))` |
+| `SESSION_NOT_FINISHED` | `EngineError::Domain(DomainError::Session(NotFinished))`: an end time was sent for a session still in progress (DD-15) |
 | `MOVING_EXCEEDS_ELAPSED`, `MAX_HEART_RATE_BELOW_AVERAGE`, `DETAIL_NOT_ALLOWED` | `EngineError::Domain(DomainError::Activity(…))` |
+| `ARCHIVE_INVALID`, `ARCHIVE_CONFLICT`, `PREVIEW_OUTDATED` | `EngineError::Import(…)` (DD-16); `ARCHIVE_INVALID` sets `field` to the place in the file |
+| `ARCHIVE_INVALID`, `ARCHIVE_TOO_NEW`, `ARCHIVE_TOO_LARGE` | `ArchiveError`: the file isn't an archive this build can read |
+| `FILE_FAILED` | The file the user picked couldn't be read or written |
 | `DATA_INCONSISTENT` | `EngineError::Domain(DomainError::Verdict(…))`: stored data is inconsistent (D-4) |
 | `DATA_CORRUPT` | `RepoError::Corrupt` (the UI can offer a backup) |
 | `STORAGE_FAILED` | `RepoError::Backend` |
@@ -327,9 +339,11 @@ Rules that can't be evaluated are listed as `Skipped` (today only `E1rmAboveRepC
   - `pairing.rs`: set pairing (it reads set types only, so other modes can reuse it)
   - `signals.rs`: signals and detection
   - `verdict.rs`: `exercise_verdict`, `SessionVerdict`
+  - `target.rs`: what to beat on each set, `TARGET_VERSION` (DD-17)
+  - `feedback.rs`: each set against its pair from last time (DD-17)
 
   `ALGORITHM_VERSION` stays in `lib.rs`.
-- Baseline selection needs history, so it is an engine query (`gymos-engine/src/queries/last_time.rs`, DD-15).
+- Baseline selection needs history, so it is an engine query (`gymos-engine/src/queries/last_time.rs`, DD-15). `queries/entry_guide.rs` uses the same one for targets and feedback.
 
 **Testing:**
 - **Golden:** examples A–M in `gymos-domain/tests/golden.rs`, written by hand from the spec. Each asserts the verdict, every signal in order, the skipped rules and the algorithm version. Extra cases cover warm-ups, drop sets, extra sets at another load, `is_progressive_overload` and `SessionVerdict` counts.
@@ -407,7 +421,7 @@ Jaccard similarity for sessions without a template, and a baseline the user pick
 **Session entries have identity.** `SessionExercise` gets a `SessionExerciseId`, so a command names *which* entry it changes even when an exercise appears twice. A position index was rejected: reordering or deleting an entry would silently re-target replayed commands. The ID is also the stable key sync needs (DD-04).
 
 **Progression schemes are stored per exercise.**
-- An exercise has an optional `ProgressionScheme`. There is no default until the user sets one, and without one `LoadStep` is not evaluated.
+- An exercise has an optional `ProgressionScheme`. The engine has no default: it stores exactly what it is sent, and without a scheme `LoadStep` is not evaluated and there is no target. The form for a **new** exercise starts with double progression switched on (6–8 reps), visible and editable (amended 2026-12-14, PROMPT-7; `product.md` §3.2). Existing exercises don't change.
 - A per-template override and kind-based default rep ranges (`ExerciseKind`) are deferred (§5).
 - Verdicts always use the exercise's current scheme.
 
@@ -426,6 +440,80 @@ Jaccard similarity for sessions without a template, and a baseline the user pick
 - `UpdateExercise` replaces the name and scheme, never the tracking mode.
 - Nothing recomputes verdicts, since they are computed on read. Records (DD-14) will be materialized, so once they exist each correction must also recompute the ones it affects.
 
+**Repeating and editing sessions** (amended 2026-12-14, PROMPT-7).
+- **`StartSession` can repeat a past session** (W-2): it copies the exercises in order, and the title unless another is given. Sets are never copied, because verdicts would believe sets nobody did. The note, the deload mark and the template aren't copied either. Named templates were rejected for now: they need a new schema and archive version.
+- **`EditSession` replaces the title, note and times.** It takes complete new values, as `EditSet` does. The one exception is the end: left out, it stays as it is. The command never finishes or reopens a session, so an end for an unfinished one is refused. Both times change in one step, since moving them one at a time would reject valid moves. Moving a session can change which one is "last time" for others, and the next read shows it.
+- **`FinishSession` can remove entries without sets** (W-4). The app asks for it and names them beforehand; other callers keep the old behaviour. An entry with a note is kept, because a note is something the user wrote.
+- **Any unfinished session can be resumed.** Now that a workout can start in the past, an unfinished one isn't always the newest, so there is a query for them.
+
+### DD-16 · The open archive
+**Status:** accepted 2026-12-05; implemented 2026-12-13 ([`docs/prompts/PROMPT-6-archive.md`](prompts/PROMPT-6-archive.md), which also gives the rejected options). The format itself is specified in [`docs/archive/README.md`](archive/README.md).
+
+**The format** (principle 4 of `product.md`: your data, in an open format).
+- One UTF-8 JSON file, `GymOs <date>.json`, readable in any editor. A zip was rejected for v1: it needs a dependency and can't be read without unpacking.
+- It is made for other people's programs, not shaped like the database: RFC 3339 timestamps with the local offset, loads as a decimal string with the unit they were entered in, distances in metres as a decimal string, and lowercase codes. No floats.
+- **Versions are strict.** The file says `"format": "gymos-archive"` and an integer `version`. A newer version or an unknown field is refused, because ignoring one would drop data at the next export. So any change, even an optional field, is a new version, and `tests/fixtures/archive_v1.json` is frozen once v1 is released.
+- `docs/archive/v1.schema.json` is generated from the DTOs, and a test fails when it is stale.
+- **Parsing is validation** (DD-08): decoding runs the domain constructors, and a rejected value names its path (`sessions[3].entries[0].sets[2].reps`), never itself. A file over 64 MiB is refused before it is parsed.
+- Exporting the same data twice gives the same bytes, apart from `exportedAt`.
+
+**What is in it.** Every live exercise, session and activity. Deleted data is left out, and so is derived data: verdicts are computed on read, and records (DD-14) will be recomputed after an import.
+
+**Import is one idempotent command.** `ImportArchive` runs in one transaction, so it applies completely or not at all. By ID, each item is:
+
+| Stored here | Result |
+|---|---|
+| No | Added |
+| Yes, identical | Nothing; importing a file twice changes nothing |
+| Deleted | Skipped, and counted in the preview. An import never revives a deletion (as DD-15 says of a late retry) |
+| Yes, but different | The whole import is refused, naming the first such item. Merging needs per-field clocks, which is sync (M2) |
+
+- Before that, the snapshot must fit together: IDs are unique, every entry's exercise exists and has the entry's mode, and every link names a known session. An entry or set ID that belongs to another session, live or deleted, makes its session a conflict.
+- **The preview is a promise.** `preview_import` returns the counts and the first conflict, and `ImportArchive` carries that preview. Everything is checked again inside the write, and if the counts differ by then, the import is refused. Since an import only adds and deletions are final, equal counts mean the same items are added. What an item links to isn't counted: if the session it links to was deleted in between, it is added without the link.
+- **What is imported is what was shown.** The shell reads the file once and keeps its contents in Rust until the user confirms, so a file that changes in between changes nothing. Only the latest preview can be imported.
+- **An export replaces a file only once it is complete:** it is written to a temporary file in the same folder, synced, then renamed. A link is followed to the file it names, the file's permissions are kept, and a read-only file is refused. On a network drive that can't sync, the export still succeeds.
+- **A date needs a four-digit year.** The format can't write any other, and one such run would stop every export, so the shell refuses it when a run is logged or edited.
+- **A link to a deleted session is no link.** Deleting a session leaves a watch summary's link to it in place. An export drops that link, because the session isn't in the file, and an import compares both sides without it. Otherwise GymOs could write a file it would refuse to read, or call its own export a conflict.
+
+### DD-17 · Targets and set feedback
+**Status:** accepted and implemented 2026-12-14 ([`docs/prompts/PROMPT-7-better-workouts.md`](prompts/PROMPT-7-better-workouts.md), which also gives the rejected options). It implements the "target to beat" and the live feedback of `product.md` §3.2.
+
+**Both are pure rules over the verdict's input** (DD-13): the same baseline (DD-15), scheme and pairing. They are computed on read and never stored.
+
+**The target** (`progression/target.rs`) is double progression over last time's pairable sets:
+1. There is none without a baseline, a scheme or a pairable baseline set, in a deload, or for a mode other than weight × reps.
+2. **Step:** if every set reached the top of the range, each one adds the increment and aims for the bottom of the range. If any new load would be over the maximum, there is no target.
+3. **Hold:** otherwise every set keeps its load. A set below the top of the range aims for one more rep, and the others repeat their reps.
+
+- **A step in the other unit** keeps the unit of last time's set. The increment is converted and rounded to the nearest 0.25, and is never below 0.25 (W-7): +5 lb on 100 kg is 102.25 kg. An exact conversion gives loads no plates make.
+- **The next target depends on the set type,** because a top set pairs first. The query returns one for each pairable type, and the form shows the one for the type selected.
+- **Hitting every target makes the verdict `Progressed`,** and a property test checks it. The one exception comes from the verdict's kg/lb tolerance: if last time mixed units and the step is at most 0.5% of the new load, the heaviest set can change unit. The verdict then takes the two loads for the same one, and since a step drops reps, it reads as `Regressed`. For example, 300 kg and 661.5 lb with a 2.5 lb step.
+- `TARGET_VERSION` is separate from `ALGORITHM_VERSION` (W-8), because a new target rule changes no verdict. The card shows it with the explanation.
+
+**Feedback on a set** (`progression/feedback.rs`) compares each pairable set with its pair. The first rule that matches wins, and loads use the 0.5% kg/lb tolerance:
+
+| # | Compared with its pair | Result |
+|---|---|---|
+| 1 | Same load, different reps | More reps beat |
+| 2 | Same reps, different load | More load beats |
+| 3 | Same load and reps, both rated | Easier beats, harder is below, otherwise matched |
+| 4 | Same load and reps, not both rated | Matched |
+| 5 | A load above last time's top pairable load, with at least the scheme's fewest reps | Beat |
+| 6 | Anything else | The exact e1RM decides. Above the 12-rep cap, counting reps in reserve, there is no comparison |
+| 7 | Whatever rules 1 to 6 say: at least the load and the reps of its step target | Beat |
+
+- **Rule 7 was added after the review** (decided 2026-12-14), so it isn't in PROMPT-7 §5.3. After 100 × 8 and 90 × 8 the target is 102.5 × 6 and 92.5 × 6. Rule 5 only looks at the heaviest load, so the second set's lower e1RM (114 → 111 kg) read as "below" for doing exactly what was asked. A property test checks that hitting a target is never below. Here loads compare exactly: with the tolerance, last time's load in the other unit could pass for a small step.
+- A set with no pair has no label, and neither has a warm-up, a drop or a back-off. A deload has none at all: it is meant to be lighter, so "below" would only be noise.
+- **The verdict is still the judge.** It looks at all sets together, so it can disagree with one set's label. For example, rating a set that was unrated last time is "matched" here, but can raise the e1RM and read as `Progressed`. Neither is changed to agree with the other.
+- **Labels can move.** A later top set takes the top pair, which re-pairs the sets before it.
+
+**On the card.** Rust sends the numbers and the UI writes the sentences (`session/guideSentences.ts`). "Below" is information: no red and no exclamation marks (`product.md` §1.2.6).
+- **"Log 100 kg × 8" logs a set that hit its target** (W-5). Pressing a button that names the numbers confirms them. The reps field is never filled in, because pressing Enter out of habit would log reps nobody did.
+- The button waits until the card has been read again after each set. It ignores a double-click, a held key and a second press within half a second. While the form holds another set (reps, a rating or a different load), it is held back, because pressing it would drop what was typed. Its retry key includes the set's number, so two identical sets are two sets and a retry of one stays one.
+- **A set's type and rating are said each time.** The form goes back to a working set without a rating after each one, so a warm-up's type or an RPE is never recorded for the next set by accident.
+- A new set's load starts at the next target's load (W-6), then falls back to the previous set's and last time's. A load the user typed always wins.
+- If the guide can't be read, sets can still be logged.
+
 ---
 
 ## 4. Target repository layout
@@ -439,6 +527,7 @@ GymOs/
 │  ├─ gymos-domain/           # pure business logic
 │  ├─ gymos-engine/           # GymOs struct, commands/queries, repository traits
 │  ├─ gymos-store/            # rusqlite implementation + migrations
+│  ├─ gymos-archive/          # the open archive format: bytes ⇄ domain values
 │  └─ gymos-testkit/          # dev-only: in-memory fakes, builders, contract scenarios
 ├─ apps/
 │  └─ desktop/
@@ -449,6 +538,7 @@ GymOs/
 ├─ docs/
 │  ├─ design.md               # this file
 │  ├─ product.md              # product definition (what GymOs does)
+│  ├─ archive/                # the archive format's specification and JSON Schema
 │  ├─ prompts/                # implementation handoffs, one per PR
 │  ├─ research/               # spikes behind the decisions here
 │  └─ adr/
