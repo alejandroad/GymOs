@@ -178,7 +178,9 @@ fn has_counted_sets(entry: &SessionExercise) -> bool {
  * that every set matches its mode, so the error arms only catch a mode with
  * no rules yet.
  */
-fn weight_reps_sets(entry: &SessionExercise) -> Result<Vec<WeightRepsSet>, VerdictError> {
+pub(super) fn weight_reps_sets(
+    entry: &SessionExercise,
+) -> Result<Vec<WeightRepsSet>, VerdictError> {
     let unsupported = || VerdictError::UnsupportedMode(entry.mode());
     match entry.mode() {
         TrackingMode::WeightReps => {}

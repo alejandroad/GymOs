@@ -228,6 +228,7 @@ fn logged_at(
             template: None,
             title: None,
             source: Source::Manual,
+            repeat: None,
         })
         .unwrap();
     let CommandOutcome::SessionStarted(session) = outcome else {
@@ -240,6 +241,7 @@ fn logged_at(
     gym.run(FinishSession {
         session,
         ended_at: Some(Timestamp::new(millis + 60_000, offset)),
+        remove_empty: false,
     })
     .unwrap();
     (session, entry)

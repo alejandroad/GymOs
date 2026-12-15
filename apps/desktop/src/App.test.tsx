@@ -17,7 +17,7 @@ describe("logging a session", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Start session" }));
-    await user.click(await screen.findByRole("button", { name: "Add exercise" }));
+    await user.click(await screen.findByRole("button", { name: "Add Bench Press" }));
     const form = await screen.findByRole("form", { name: "Log a set of Bench Press" });
     await user.type(within(form).getByLabelText("Load"), "100");
     await user.selectOptions(within(form).getByLabelText("Unit"), "kg");

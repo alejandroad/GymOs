@@ -82,8 +82,33 @@ fn sessions_page_is_keyed_by_position() -> Result<(), EngineError> {
 }
 
 #[test]
+fn summaries_say_what_each_session_was() -> Result<(), EngineError> {
+    scenarios::summaries_say_what_each_session_was(&FakeStore::new())
+}
+
+#[test]
+fn unfinished_sessions_are_found_anywhere() -> Result<(), EngineError> {
+    scenarios::unfinished_sessions_are_found_anywhere(&FakeStore::new())
+}
+
+#[test]
 fn activities_are_paged_by_kind_and_deleted() -> Result<(), EngineError> {
     scenarios::activities_are_paged_by_kind_and_deleted(&FakeStore::new())
+}
+
+#[test]
+fn activities_lists_every_kind() -> Result<(), EngineError> {
+    scenarios::activities_lists_every_kind(&FakeStore::new())
+}
+
+#[test]
+fn deleted_is_told_apart_from_never_stored() -> Result<(), EngineError> {
+    scenarios::deleted_is_told_apart_from_never_stored(&FakeStore::new())
+}
+
+#[test]
+fn ids_belong_to_one_session_for_good() -> Result<(), EngineError> {
+    scenarios::ids_belong_to_one_session_for_good(&FakeStore::new())
 }
 
 #[test]

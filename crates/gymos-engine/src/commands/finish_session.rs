@@ -18,6 +18,11 @@ pub struct FinishSession {
     pub session: SessionId,
     /** When it ended. `None` means now, from the clock port. */
     pub ended_at: Option<Timestamp>,
+    /**
+     * Whether to remove the entries nothing was recorded in, such as an
+     * exercise that was planned and then skipped, in the same transaction.
+     */
+    pub remove_empty: bool,
 }
 
 pub(super) fn run<P: Ports>(
@@ -29,6 +34,9 @@ pub(super) fn run<P: Ports>(
         let mut session = load::session(tx, command.session)?;
         let ended_at = command.ended_at.unwrap_or_else(|| os.clock.now());
         session.finish(ended_at)?;
+        if command.remove_empty {
+            session.remove_empty_exercises();
+        }
         tx.save_session(&session)?;
         Ok(CommandOutcome::SessionFinished)
     })

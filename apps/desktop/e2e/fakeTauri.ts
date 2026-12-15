@@ -6,10 +6,15 @@
  * It installs `window.__TAURI_INTERNALS__.invoke`, the one hook
  * `@tauri-apps/api` calls, and records every write's command ID in
  * `window.__gymosWrites`. The verdict is a fixed golden-example-A fixture;
- * the rules themselves are tested in Rust.
+ * the rules themselves are tested in Rust. The entry guide is a small model
+ * of double progression for one unit, enough to log a workout against.
  */
 export function installFakeTauri(): void {
   type Json = Record<string, unknown>;
+  interface Moment {
+    utcMs: number;
+    offsetMin: number;
+  }
   interface FakeSet extends Json {
     id: string;
   }
@@ -21,7 +26,8 @@ export function installFakeTauri(): void {
   interface FakeSession extends Json {
     id: string;
     entries: FakeEntry[];
-    endedAt: Json | null;
+    startedAt: Moment;
+    endedAt: Moment | null;
     deload: boolean;
   }
 
@@ -53,6 +59,111 @@ export function installFakeTauri(): void {
     return entry;
   };
 
+  const now = (): Moment => ({ utcMs: Date.now(), offsetMin: -new Date().getTimezoneOffset() });
+  /** Every session as the lists show it, newest first. */
+  const summaries = () =>
+    [...sessions.values()]
+      .map((s) => ({
+        id: s.id,
+        startedAt: s.startedAt,
+        endedAt: s.endedAt,
+        template: null,
+        deload: s.deload,
+        title: s["title"],
+        exercises: s.entries.map((e) => e.exercise),
+        sets: s.entries.reduce((total, e) => total + e.sets.length, 0),
+      }))
+      .sort((a, b) => b.startedAt.utcMs - a.startedAt.utcMs);
+
+  interface Metrics {
+    load: { hundredths: number; unit: string };
+    reps: number;
+  }
+  interface Scheme {
+    minReps: number;
+    maxReps: number;
+    increment: { hundredths: number; unit: string };
+  }
+  const guide = (session: FakeSession, entry: FakeEntry) => {
+    const compared = (sets: FakeSet[]) =>
+      sets
+        .filter((s) => ["working", "topSet", "failure"].includes(String(s["setType"])))
+        .map((s) => ({ id: s.id, setType: s["setType"], ...(s["metrics"] as Metrics) }));
+    const scheme = (exercises.find((e) => e["id"] === entry.exercise)?.["scheme"] ?? null) as Scheme | null;
+    const before = summaries()
+      .filter((s) => s.endedAt !== null && !s.deload && s.startedAt.utcMs < session.startedAt.utcMs)
+      .map((s) => find(s.id))
+      .find((s) => s.entries.some((e) => e.exercise === entry.exercise && e.sets.length > 0));
+    const last = before?.entries.find((e) => e.exercise === entry.exercise);
+    const lastSets = compared(last?.sets ?? []);
+    const done = compared(entry.sets);
+    const text = (load: Metrics["load"]) => ({ value: String(load.hundredths / 100), unit: load.unit });
+
+    const aims = scheme !== null && !session.deload && lastSets.length > 0 ? scheme : null;
+    const step = aims !== null && lastSets.every((s) => s.reps >= aims.maxReps);
+    const targets = lastSets.map((s, index) => ({
+      setNumber: index + 1,
+      setType: s.setType,
+      load: step ? { ...s.load, hundredths: s.load.hundredths + aims.increment.hundredths } : s.load,
+      reps: step ? aims.minReps : s.reps + (s.reps < (aims?.maxReps ?? 0) ? 1 : 0),
+      lastLoad: s.load,
+      lastReps: s.reps,
+      moreReps: !step && s.reps < (aims?.maxReps ?? 0),
+      added: step ? aims.increment : null,
+    }));
+    const following = aims === null ? undefined : targets[done.length];
+    const next = following === undefined ? null : { load: following.load, reps: following.reps };
+    const e1rm = (s: Metrics) => (s.load.hundredths / 100) * (1 + s.reps / 30);
+    const top = Math.max(...lastSets.map((s) => s.load.hundredths));
+    const compare = (was: Metrics, is: Metrics, target: Metrics | undefined): [number, Json] => {
+      const [load, reps] = [is.load.hundredths - was.load.hundredths, is.reps - was.reps];
+      if (load === 0) {
+        return reps === 0
+          ? [0, { kind: "same" }]
+          : [reps, { kind: "reps", before: was.reps, after: is.reps, change: Math.abs(reps) }];
+      }
+      if (reps === 0) {
+        const change = text({ ...is.load, hundredths: Math.abs(load) });
+        return [load, { kind: "load", before: text(was.load), after: text(is.load), change }];
+      }
+      if (scheme !== null && is.load.hundredths > top && is.reps >= scheme.minReps) {
+        return [1, { kind: "loadStep", before: text({ ...is.load, hundredths: top }), after: text(is.load) }];
+      }
+      if (step && target && is.load.hundredths >= target.load.hundredths && is.reps >= target.reps) {
+        return [1, { kind: "stepTarget", load: text(target.load), reps: target.reps }];
+      }
+      const [from, to] = [e1rm(was).toFixed(2), e1rm(is).toFixed(2)];
+      return [Number(to) - Number(from), { kind: "e1rm", before: from, after: to, unit: is.load.unit }];
+    };
+    return {
+      entry: entry.id,
+      baseline:
+        before === undefined || last === undefined
+          ? null
+          : { session: before.id, startedAt: before.startedAt, rule: { kind: "sameExercise" }, entry: last },
+      hasScheme: scheme !== null,
+      target: aims && {
+        kind: step ? "step" : "hold",
+        minReps: aims.minReps,
+        maxReps: aims.maxReps,
+        completesRange: step || targets.every((t) => t.reps >= aims.maxReps),
+        sets: targets,
+        version: 1,
+      },
+      next: { topSet: next, working: next, failure: next },
+      feedback: session.deload
+        ? []
+        : done.flatMap((is, index) => {
+            const was = lastSets[index];
+            if (was === undefined) {
+              return [];
+            }
+            const [by, reason] = compare(was, is, targets[index]);
+            return [{ set: is.id, result: by > 0 ? "beat" : by < 0 ? "below" : "matched", reason }];
+          }),
+    };
+  };
+
   const handlers: Record<string, (args: Json) => unknown> = {
     startup_status: () => ({ state: "ready", database: "/fake/gymos.db" }),
     list_exercises: () => exercises,
@@ -64,16 +175,17 @@ export function installFakeTauri(): void {
     start_session: (args) => {
       const id = nextId();
       const draft = args["session"] as Json;
+      const repeated = draft["repeat"] === null ? null : find(draft["repeat"]);
       sessions.set(id, {
         id,
-        startedAt: at,
+        startedAt: (draft["startedAt"] as Moment | null) ?? now(),
         endedAt: null,
-        title: draft["title"] ?? null,
+        title: draft["title"] ?? repeated?.["title"] ?? null,
         note: null,
         template: null,
         deload: false,
         source: { kind: "manual" },
-        entries: [],
+        entries: (repeated?.entries ?? []).map((e) => ({ ...e, id: nextId(), note: null, sets: [] })),
       });
       return id;
     },
@@ -103,7 +215,7 @@ export function installFakeTauri(): void {
       entry.sets = entry.sets.filter((s) => s.id !== args["set"]);
       return null;
     },
-    last_time: () => null,
+    entry_guide: (args) => guide(find(args["session"]), entryOf(args)),
     list_runs: () => ({ runs, next: null }),
     log_run: (args) => {
       const id = nextId();
@@ -144,20 +256,20 @@ export function installFakeTauri(): void {
       return null;
     },
     finish_session: (args) => {
-      find(args["session"]).endedAt = { utcMs: at.utcMs + 3_600_000, offsetMin: at.offsetMin };
+      const session = find(args["session"]);
+      session.endedAt = (args["endedAt"] as Moment | null) ?? now();
+      session.entries = session.entries.filter((e) => e.sets.length > 0);
+      return null;
+    },
+    edit_session: (args) => {
+      const session = find(args["session"]);
+      const changes = args["changes"] as Json;
+      Object.assign(session, changes, { endedAt: changes["endedAt"] ?? session.endedAt });
       return null;
     },
     get_session: (args) => structuredClone(find(args["session"])),
-    list_sessions: () => ({
-      sessions: [...sessions.values()].map((s) => ({
-        id: s.id,
-        startedAt: s["startedAt"],
-        endedAt: s.endedAt,
-        template: null,
-        deload: s.deload,
-      })),
-      next: null,
-    }),
+    list_sessions: () => ({ sessions: summaries(), next: null }),
+    unfinished_sessions: () => summaries().filter((s) => s.endedAt === null),
     session_verdicts: (args) => {
       const session = find(args["session"]);
       return {

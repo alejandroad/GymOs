@@ -1,9 +1,9 @@
-/*! "Last time" and session verdicts, computed on read (DD-15). */
+/*! The entry guide and session verdicts, computed on read (DD-15). */
 
 use gymos_engine::{GymOs, Ports};
 
 use super::invalid;
-use crate::dto::{self, BaselineDto, SessionVerdictsDto};
+use crate::dto::{self, EntryGuideDto, SessionVerdictsDto};
 use crate::error::{self, IpcError};
 
 /**
@@ -28,20 +28,22 @@ pub fn session_verdicts<P: Ports>(
 }
 
 /**
- * What an entry is compared with, sets included, or `None` the first time.
- * It is the same baseline its verdict will use.
+ * What guides the logging of one entry: last time, what to beat, the next
+ * set's target, and how each logged set compares. The baseline is the one
+ * its verdict will use.
  *
  * # Errors
  *
- * `INVALID_INPUT` for a malformed ID; `SESSION_NOT_FOUND` or
- * `ENTRY_NOT_FOUND`; `DATA_CORRUPT` or `STORAGE_FAILED` if the store fails.
+ * `INVALID_INPUT` for a malformed ID; `SESSION_NOT_FOUND`,
+ * `ENTRY_NOT_FOUND` or `EXERCISE_NOT_FOUND`; `DATA_CORRUPT` or
+ * `STORAGE_FAILED` if the store fails.
  */
-pub fn last_time<P: Ports>(
+pub fn entry_guide<P: Ports>(
     os: &GymOs<P>,
     session: &str,
     entry: &str,
-) -> Result<Option<BaselineDto>, IpcError> {
-    const COMMAND: &str = "last_time";
+) -> Result<EntryGuideDto, IpcError> {
+    const COMMAND: &str = "entry_guide";
     let parse = || {
         Ok::<_, dto::Invalid>((
             dto::session_id(session, "session")?,
@@ -49,8 +51,8 @@ pub fn last_time<P: Ports>(
         ))
     };
     let (session, entry) = parse().map_err(|e| invalid(COMMAND, &e))?;
-    let baseline = os
-        .last_time(session, entry)
+    let guide = os
+        .entry_guide(session, entry)
         .map_err(|e| error::report(COMMAND, &e))?;
-    Ok(baseline.as_ref().map(BaselineDto::from))
+    Ok(EntryGuideDto::from(&guide))
 }

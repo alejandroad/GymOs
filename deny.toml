@@ -81,9 +81,11 @@ deny = [
   ], reason = "SQLite is reached through rusqlite only" },
   { crate = "tauri", wrappers = [
     "gymos-desktop",
+    "tauri-plugin-dialog",
+    "tauri-plugin-fs",
     "tauri-plugin-log",
     "tauri-specta",
-  ], reason = "Tauri is the shell: the kernel must not know it exists (DD-03). Its wrappers are the shell and the shell-only tauri-plugin-log (T-10) and tauri-specta (T-3)." },
+  ], reason = "Tauri is the shell: the kernel must not know it exists (DD-03). Its wrappers are the shell and the shell-only tauri-plugin-dialog (A-6), which brings tauri-plugin-fs, tauri-plugin-log (T-10) and tauri-specta (T-3)." },
 ]
 
 skip = []

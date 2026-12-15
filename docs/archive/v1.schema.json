@@ -1,0 +1,699 @@
+{
+  "$defs": {
+    "Activity": {
+      "additionalProperties": false,
+      "description": "A run, a ride, a class and so on.",
+      "properties": {
+        "averageHeartRate": {
+          "description": "Beats per minute.",
+          "maximum": 250,
+          "minimum": 20,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "distanceMetres": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Distance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Distance covered. Only for kinds that cover one."
+        },
+        "elapsedSeconds": {
+          "description": "Seconds from start to finish, stops included.",
+          "maximum": 604800,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "elevationGainMetres": {
+          "description": "Total climb, in metres.",
+          "maximum": 20000,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "energyKcal": {
+          "description": "Energy expended, in kilocalories.",
+          "maximum": 20000,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Environment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Indoors or outdoors."
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique among activities."
+        },
+        "kind": {
+          "$ref": "#/$defs/ActivityKind",
+          "description": "What kind of activity it was."
+        },
+        "linkedSession": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The session it summarizes. Only for `strength_training`."
+        },
+        "maxHeartRate": {
+          "description": "Beats per minute. Not below `averageHeartRate`.",
+          "maximum": 250,
+          "minimum": 20,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "movingSeconds": {
+          "description": "Seconds spent moving. At most `elapsedSeconds`.",
+          "maximum": 604800,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A note on it."
+        },
+        "perceivedEffort": {
+          "description": "How hard it felt, from very easy to maximal.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/Source",
+          "description": "Where it came from."
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Timestamp",
+          "description": "When it started."
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the user called it."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "startedAt",
+        "elapsedSeconds",
+        "source"
+      ],
+      "type": "object"
+    },
+    "ActivityKind": {
+      "description": "The kind of activity.",
+      "enum": [
+        "run",
+        "ride",
+        "swim",
+        "walk",
+        "hike",
+        "row",
+        "elliptical",
+        "stair_stepper",
+        "paddle",
+        "ski",
+        "skate",
+        "strength_training",
+        "hiit",
+        "pilates",
+        "yoga",
+        "dance",
+        "combat",
+        "climbing",
+        "team_sport",
+        "racket_sport",
+        "golf",
+        "other"
+      ],
+      "type": "string"
+    },
+    "Distance": {
+      "description": "Metres, with at most 3 decimals. More than 0, at most 1,000,000.",
+      "pattern": "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,3})?$",
+      "type": "string"
+    },
+    "Effort": {
+      "description": "How hard a set was, on one scale or the other.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Rate of perceived exertion, 1 to 10 in steps of 0.5.",
+          "properties": {
+            "rpe": {
+              "pattern": "^([1-9](\\.[05])?|10(\\.0)?)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rpe"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reps in reserve.",
+          "properties": {
+            "rir": {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rir"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Entry": {
+      "additionalProperties": false,
+      "description": "One exercise within a session.",
+      "properties": {
+        "exercise": {
+          "$ref": "#/$defs/Id",
+          "description": "The exercise done."
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique among entries."
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode",
+          "description": "The exercise's tracking mode, which decides the fields of every set."
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A note on this exercise in this session."
+        },
+        "sets": {
+          "description": "The sets, in order.",
+          "items": {
+            "$ref": "#/$defs/Set"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "exercise",
+        "mode",
+        "sets"
+      ],
+      "type": "object"
+    },
+    "Environment": {
+      "description": "Where an activity took place.",
+      "enum": [
+        "indoor",
+        "outdoor"
+      ],
+      "type": "string"
+    },
+    "Exercise": {
+      "additionalProperties": false,
+      "description": "An exercise.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique among exercises."
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode",
+          "description": "How its sets are measured."
+        },
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "What it is called."
+        },
+        "scheme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scheme"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How it progresses."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "Id": {
+      "description": "A UUID, in lowercase with hyphens.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "Import": {
+      "additionalProperties": false,
+      "description": "Which app's file was imported, and by which version of the importer.",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/ImportFormat",
+          "description": "The kind of file that was read."
+        },
+        "importerVersion": {
+          "description": "The version of GymOs's importer that read it.",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "format",
+        "importerVersion"
+      ],
+      "type": "object"
+    },
+    "ImportFormat": {
+      "description": "The app an import came from.",
+      "enum": [
+        "strong",
+        "hevy",
+        "garmin_activities",
+        "garmin_vo2max"
+      ],
+      "type": "string"
+    },
+    "Load": {
+      "additionalProperties": false,
+      "description": "A load as it was typed. At most 1000 kg, whatever the unit.",
+      "properties": {
+        "unit": {
+          "$ref": "#/$defs/Unit",
+          "description": "The unit it was typed in."
+        },
+        "value": {
+          "description": "A decimal number with at most 2 decimals.",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "description": "How an exercise's sets are measured.",
+      "enum": [
+        "weight_reps",
+        "bodyweight_reps",
+        "weighted_bodyweight",
+        "assisted_bodyweight",
+        "duration",
+        "distance_load",
+        "reps_only",
+        "time_reps"
+      ],
+      "type": "string"
+    },
+    "Name": {
+      "description": "One line of text, with no spaces at either end and no control characters.",
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$",
+      "type": "string"
+    },
+    "Note": {
+      "description": "Text with no spaces at either end. May have line breaks (`\\n`) and tabs.",
+      "maxLength": 2000,
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f]*$",
+      "type": "string"
+    },
+    "Scheme": {
+      "additionalProperties": false,
+      "description": "How an exercise progresses: a rep range and the load to add at its top.",
+      "properties": {
+        "increment": {
+          "$ref": "#/$defs/Load",
+          "description": "The load to add at the top of the range. More than 0."
+        },
+        "maxReps": {
+          "description": "The top of the rep range.",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "minReps": {
+          "description": "The bottom of the rep range. At most `maxReps`.",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "minReps",
+        "maxReps",
+        "increment"
+      ],
+      "type": "object"
+    },
+    "Session": {
+      "additionalProperties": false,
+      "description": "A workout session.",
+      "properties": {
+        "deload": {
+          "description": "Whether the user marked it as a deload.",
+          "type": "boolean"
+        },
+        "endedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it ended. Left out while it is unfinished. Not before `startedAt`."
+        },
+        "entries": {
+          "description": "The exercises done, in order.",
+          "items": {
+            "$ref": "#/$defs/Entry"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique among sessions."
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A note on the whole session."
+        },
+        "source": {
+          "$ref": "#/$defs/Source",
+          "description": "Where it came from."
+        },
+        "startedAt": {
+          "$ref": "#/$defs/Timestamp",
+          "description": "When it started."
+        },
+        "template": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The template it was started from. Templates are not in the archive."
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Name"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the user called it."
+        }
+      },
+      "required": [
+        "id",
+        "startedAt",
+        "deload",
+        "source",
+        "entries"
+      ],
+      "type": "object"
+    },
+    "Set": {
+      "additionalProperties": false,
+      "description": "One set. The entry's `mode` decides which measurements it has.",
+      "properties": {
+        "addedLoad": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Load"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Load added to body weight."
+        },
+        "assistance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Load"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Load taken off body weight by a band or machine."
+        },
+        "distanceMetres": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Distance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Distance covered."
+        },
+        "durationSeconds": {
+          "description": "Time taken, in whole seconds.",
+          "maximum": 86400,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Effort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How hard it was."
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique among sets."
+        },
+        "load": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Load"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The load lifted, held or carried."
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Note"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A note on this set."
+        },
+        "reps": {
+          "description": "Reps completed.",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/SetType",
+          "description": "The role it played."
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "SetType": {
+      "description": "The role a set played.",
+      "enum": [
+        "warmup",
+        "working",
+        "drop",
+        "failure",
+        "top_set",
+        "backoff"
+      ],
+      "type": "string"
+    },
+    "Source": {
+      "anyOf": [
+        {
+          "description": "Typed into GymOs.",
+          "enum": [
+            "manual"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Imported from another app.",
+          "properties": {
+            "import": {
+              "$ref": "#/$defs/Import"
+            }
+          },
+          "required": [
+            "import"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Either the word `manual`, or an import from another app."
+    },
+    "Timestamp": {
+      "description": "RFC 3339 with milliseconds and the local UTC offset, within ±18:00. UTC is `+00:00`.",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}(\\+(0[0-9]|1[0-7]):[0-5][0-9]|\\+18:00|-00:(0[1-9]|[1-5][0-9])|-(0[1-9]|1[0-7]):[0-5][0-9]|-18:00)$",
+      "type": "string"
+    },
+    "Unit": {
+      "description": "The unit a load was entered in.",
+      "enum": [
+        "kg",
+        "lb"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Everything logged in GymOs, in one file. Described in docs/archive/README.md.",
+  "properties": {
+    "activities": {
+      "description": "Every activity.",
+      "items": {
+        "$ref": "#/$defs/Activity"
+      },
+      "type": "array"
+    },
+    "exercises": {
+      "description": "Every exercise.",
+      "items": {
+        "$ref": "#/$defs/Exercise"
+      },
+      "type": "array"
+    },
+    "exportedAt": {
+      "$ref": "#/$defs/Timestamp",
+      "description": "When the file was written."
+    },
+    "format": {
+      "const": "gymos-archive",
+      "description": "Always `gymos-archive`.",
+      "type": "string"
+    },
+    "sessions": {
+      "description": "Every session.",
+      "items": {
+        "$ref": "#/$defs/Session"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "The version of this format.",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "exportedAt",
+    "exercises",
+    "sessions",
+    "activities"
+  ],
+  "title": "GymOs archive, version 1",
+  "type": "object"
+}

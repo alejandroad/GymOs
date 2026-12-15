@@ -25,7 +25,7 @@ use gymos_desktop::dto::{
 };
 use gymos_desktop::error::{ErrorCode, IpcError};
 use gymos_desktop::{blocking, handlers};
-use support::{bench, cid, kg, log_session, os, working};
+use support::{NOW, bench, cid, kg, log_session, os, working};
 
 fn code<T: std::fmt::Debug>(result: Result<T, IpcError>) -> ErrorCode {
     result.unwrap_err().code
@@ -177,7 +177,7 @@ fn a_session_and_the_history_read_back_through_the_dtos() {
 fn a_replayed_log_set_returns_the_same_set_and_writes_nothing() {
     let os = os();
     let bench = bench(&os, 1);
-    let session = handlers::start_session(&os, &cid(2), NewSessionDto::default()).unwrap();
+    let session = handlers::start_session(&os, NOW, &cid(2), &NewSessionDto::default()).unwrap();
     let entry = handlers::add_exercise(&os, &cid(3), &session, &bench).unwrap();
 
     let first = handlers::log_set(&os, &cid(4), &session, &entry, working(kg(100), 8)).unwrap();
@@ -197,7 +197,7 @@ fn a_replayed_log_set_returns_the_same_set_and_writes_nothing() {
 fn a_double_click_sends_the_same_command_twice_at_once_and_logs_one_set() {
     let os = Arc::new(os());
     let bench = bench(&os, 1);
-    let session = handlers::start_session(&os, &cid(2), NewSessionDto::default()).unwrap();
+    let session = handlers::start_session(&os, NOW, &cid(2), &NewSessionDto::default()).unwrap();
     let entry = handlers::add_exercise(&os, &cid(3), &session, &bench).unwrap();
 
     let clicks: Vec<_> = (0..8)
@@ -238,7 +238,7 @@ fn a_set_is_marked_deload_and_judged_as_one() {
 fn missing_entities_map_to_their_not_found_codes() {
     let os = os();
     let bench = bench(&os, 1);
-    let session = handlers::start_session(&os, &cid(2), NewSessionDto::default()).unwrap();
+    let session = handlers::start_session(&os, NOW, &cid(2), &NewSessionDto::default()).unwrap();
     let nowhere = gymos_domain::Uuid::from_u128(404).to_string();
 
     assert_eq!(
@@ -268,7 +268,7 @@ fn missing_entities_map_to_their_not_found_codes() {
         ErrorCode::SessionNotFound
     );
     assert_eq!(
-        code(handlers::finish_session(&os, &cid(6), &nowhere)),
+        code(handlers::finish_session(&os, NOW, &cid(6), &nowhere, None)),
         ErrorCode::SessionNotFound
     );
     assert_eq!(
@@ -281,7 +281,7 @@ fn missing_entities_map_to_their_not_found_codes() {
 fn a_set_in_the_wrong_mode_is_a_mode_mismatch() {
     let os = os();
     let bench = bench(&os, 1);
-    let session = handlers::start_session(&os, &cid(2), NewSessionDto::default()).unwrap();
+    let session = handlers::start_session(&os, NOW, &cid(2), &NewSessionDto::default()).unwrap();
     let entry = handlers::add_exercise(&os, &cid(3), &session, &bench).unwrap();
     let plank = NewSetDto {
         metrics: SetMetricsDto::Duration {
@@ -302,7 +302,7 @@ fn a_set_in_the_wrong_mode_is_a_mode_mismatch() {
 fn invalid_input_names_the_field_through_each_handler() {
     let os = os();
     let bench = bench(&os, 1);
-    let session = handlers::start_session(&os, &cid(2), NewSessionDto::default()).unwrap();
+    let session = handlers::start_session(&os, NOW, &cid(2), &NewSessionDto::default()).unwrap();
     let entry = handlers::add_exercise(&os, &cid(3), &session, &bench).unwrap();
     let invalid = |f: &str| (ErrorCode::InvalidInput, Some(f.to_owned()));
 
@@ -400,8 +400,9 @@ fn reusing_a_command_id_for_another_action_is_internal_and_changes_nothing() {
     assert_eq!(
         code(handlers::start_session(
             &os,
+            NOW,
             &cid(1),
-            NewSessionDto::default()
+            &NewSessionDto::default()
         )),
         ErrorCode::Internal
     );

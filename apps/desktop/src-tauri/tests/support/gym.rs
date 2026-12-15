@@ -18,13 +18,16 @@ use gymos_desktop::dto::{
     WeightUnitDto,
 };
 use gymos_desktop::handlers;
-use gymos_domain::Uuid;
+use gymos_domain::{Timestamp, UtcOffset, Uuid};
 use gymos_engine::GymOs;
 use gymos_store::SqliteStore;
 use gymos_testkit::{SeqIds, SteppingClock, TestGym, TestPorts};
 
 /** The engine the handler tests drive: real SQLite, fake clock and IDs. */
 pub(crate) type Os = GymOs<TestPorts<SqliteStore>>;
+
+/** 2027-01-01 00:00 UTC, the shell's clock: after everything these tests log. */
+pub(crate) const NOW: Timestamp = Timestamp::new(1_798_761_600_000, UtcOffset::UTC);
 
 /** A fresh engine over an empty in-memory database. */
 pub(crate) fn os() -> Os {
@@ -74,12 +77,12 @@ pub(crate) fn log_session(
         next += 1;
         cid(next)
     };
-    let session = handlers::start_session(os, &command(), NewSessionDto { title: None }).unwrap();
+    let session = handlers::start_session(os, NOW, &command(), &NewSessionDto::default()).unwrap();
     let entry = handlers::add_exercise(os, &command(), &session, exercise).unwrap();
     for set in sets {
         handlers::log_set(os, &command(), &session, &entry, set.clone()).unwrap();
     }
-    handlers::finish_session(os, &command(), &session).unwrap();
+    handlers::finish_session(os, NOW, &command(), &session, None).unwrap();
     (session, entry)
 }
 

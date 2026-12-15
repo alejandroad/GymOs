@@ -47,7 +47,12 @@ contract!(
     exercises_lists_every_exercise_once,
     sessions_page_is_newest_first,
     sessions_page_is_keyed_by_position,
+    summaries_say_what_each_session_was,
+    unfinished_sessions_are_found_anywhere,
     activities_are_paged_by_kind_and_deleted,
+    activities_lists_every_kind,
+    deleted_is_told_apart_from_never_stored,
+    ids_belong_to_one_session_for_good,
 );
 
 #[test]

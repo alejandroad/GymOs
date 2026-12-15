@@ -34,12 +34,14 @@ function Main({ database }: { readonly database: string }) {
   const [imports, setImports] = useState(0);
 
   /* A session left unfinished opens by itself, unless one is open already.
-   * If it can't be looked up, a new one can still be started. */
+   * With several, the start screen lists them. If they can't be looked up, a
+   * new one can still be started. */
   useEffect(() => {
     const stale = new AbortController();
-    void reads.unfinishedSession().then((found) => {
+    void reads.unfinishedSessions().then((found) => {
       if (!stale.signal.aborted) {
-        setActive((open) => (typeof open === "string" ? open : found.ok ? (found.value?.id ?? null) : null));
+        const only = found.ok && found.value.length === 1 ? (found.value[0]?.id ?? null) : null;
+        setActive((open) => (typeof open === "string" ? open : only));
       }
     });
     return () => {
@@ -121,6 +123,7 @@ function Main({ database }: { readonly database: string }) {
         {view.kind === "exercises" && <Exercises exercises={exercises} onChanged={reloadExercises} />}
         {view.kind === "history" && (
           <History
+            names={names}
             onOpen={(session) => {
               setView({ kind: "past", session });
             }}
@@ -139,6 +142,10 @@ function Main({ database }: { readonly database: string }) {
                 setActive(null);
               }
               showHistory();
+            }}
+            onStartedAgain={(started) => {
+              setView({ kind: "session" });
+              showActive(started);
             }}
           />
         )}

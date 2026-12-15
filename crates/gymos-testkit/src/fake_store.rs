@@ -10,14 +10,16 @@
  */
 
 use core::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gymos_domain::{
-    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionId, Timestamp,
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionExerciseId,
+    SessionId, SetId, Timestamp,
 };
 use gymos_engine::{
-    CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, Store, WriteTx,
+    CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, SessionSummary,
+    Store, WriteTx,
 };
 
 /** Everything a [`FakeStore`] holds. Compare two snapshots to prove nothing changed. */
@@ -27,6 +29,11 @@ pub struct FakeState {
     sessions: BTreeMap<SessionId, Session>,
     activities: BTreeMap<ActivityId, Activity>,
     applied: BTreeMap<CommandId, CommandOutcome>,
+    /* What the real store remembers as tombstones. */
+    deleted_sessions: BTreeSet<SessionId>,
+    deleted_activities: BTreeSet<ActivityId>,
+    entry_owners: BTreeMap<SessionExerciseId, SessionId>,
+    set_owners: BTreeMap<SetId, SessionId>,
 }
 
 impl FakeState {
@@ -87,6 +94,24 @@ impl FakeState {
         headers.sort_by_key(|h| Reverse(key(h.started_at, h.id)));
         headers.truncate(usize::from(limit));
         headers
+    }
+
+    fn session_summaries(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Vec<SessionSummary> {
+        self.sessions_page(before, limit)
+            .iter()
+            .filter_map(|header| self.sessions.get(&header.id))
+            .map(SessionSummary::of)
+            .collect()
+    }
+
+    fn unfinished_sessions(&self) -> Vec<SessionSummary> {
+        let mut unfinished = self.session_summaries(None, u16::MAX);
+        unfinished.retain(|s| s.header.ended_at.is_none());
+        unfinished
     }
 
     /** The same order as [`Self::sessions_page`], for one kind. */
@@ -203,6 +228,18 @@ impl ReadTx for FakeRead<'_> {
         Ok(self.state.sessions_page(before, limit))
     }
 
+    fn session_summaries(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionSummary>, RepoError> {
+        Ok(self.state.session_summaries(before, limit))
+    }
+
+    fn unfinished_sessions(&self) -> Result<Vec<SessionSummary>, RepoError> {
+        Ok(self.state.unfinished_sessions())
+    }
+
     fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
         Ok(self.state.activities.get(&id).cloned())
     }
@@ -214,6 +251,26 @@ impl ReadTx for FakeRead<'_> {
         limit: u16,
     ) -> Result<Vec<Activity>, RepoError> {
         Ok(self.state.activities_page(kind, before, limit))
+    }
+
+    fn activities(&self) -> Result<Vec<Activity>, RepoError> {
+        Ok(self.state.activities.values().cloned().collect())
+    }
+
+    fn session_was_deleted(&self, id: SessionId) -> Result<bool, RepoError> {
+        Ok(self.state.deleted_sessions.contains(&id))
+    }
+
+    fn activity_was_deleted(&self, id: ActivityId) -> Result<bool, RepoError> {
+        Ok(self.state.deleted_activities.contains(&id))
+    }
+
+    fn entry_owner(&self, id: SessionExerciseId) -> Result<Option<SessionId>, RepoError> {
+        Ok(self.state.entry_owners.get(&id).copied())
+    }
+
+    fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
+        Ok(self.state.set_owners.get(&id).copied())
     }
 }
 
@@ -242,6 +299,18 @@ impl ReadTx for FakeWrite {
         Ok(self.state.sessions_page(before, limit))
     }
 
+    fn session_summaries(
+        &self,
+        before: Option<(Timestamp, SessionId)>,
+        limit: u16,
+    ) -> Result<Vec<SessionSummary>, RepoError> {
+        Ok(self.state.session_summaries(before, limit))
+    }
+
+    fn unfinished_sessions(&self) -> Result<Vec<SessionSummary>, RepoError> {
+        Ok(self.state.unfinished_sessions())
+    }
+
     fn activity(&self, id: ActivityId) -> Result<Option<Activity>, RepoError> {
         Ok(self.state.activities.get(&id).cloned())
     }
@@ -253,6 +322,26 @@ impl ReadTx for FakeWrite {
         limit: u16,
     ) -> Result<Vec<Activity>, RepoError> {
         Ok(self.state.activities_page(kind, before, limit))
+    }
+
+    fn activities(&self) -> Result<Vec<Activity>, RepoError> {
+        Ok(self.state.activities.values().cloned().collect())
+    }
+
+    fn session_was_deleted(&self, id: SessionId) -> Result<bool, RepoError> {
+        Ok(self.state.deleted_sessions.contains(&id))
+    }
+
+    fn activity_was_deleted(&self, id: ActivityId) -> Result<bool, RepoError> {
+        Ok(self.state.deleted_activities.contains(&id))
+    }
+
+    fn entry_owner(&self, id: SessionExerciseId) -> Result<Option<SessionId>, RepoError> {
+        Ok(self.state.entry_owners.get(&id).copied())
+    }
+
+    fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
+        Ok(self.state.set_owners.get(&id).copied())
     }
 }
 
@@ -276,16 +365,27 @@ impl WriteTx for FakeWrite {
     }
 
     fn save_session(&mut self, session: &Session) -> Result<(), RepoError> {
-        self.state.sessions.insert(session.id(), session.clone());
+        let id = session.id();
+        for entry in session.exercises() {
+            self.state.entry_owners.entry(entry.id()).or_insert(id);
+            for set in entry.sets() {
+                self.state.set_owners.entry(set.id).or_insert(id);
+            }
+        }
+        self.state.deleted_sessions.remove(&id);
+        self.state.sessions.insert(id, session.clone());
         Ok(())
     }
 
     fn delete_session(&mut self, session: SessionId) -> Result<(), RepoError> {
-        self.state.sessions.remove(&session);
+        if self.state.sessions.remove(&session).is_some() {
+            self.state.deleted_sessions.insert(session);
+        }
         Ok(())
     }
 
     fn save_activity(&mut self, activity: &Activity) -> Result<(), RepoError> {
+        self.state.deleted_activities.remove(&activity.id());
         self.state
             .activities
             .insert(activity.id(), activity.clone());
@@ -293,7 +393,9 @@ impl WriteTx for FakeWrite {
     }
 
     fn delete_activity(&mut self, activity: ActivityId) -> Result<(), RepoError> {
-        self.state.activities.remove(&activity);
+        if self.state.activities.remove(&activity).is_some() {
+            self.state.deleted_activities.insert(activity);
+        }
         Ok(())
     }
 }

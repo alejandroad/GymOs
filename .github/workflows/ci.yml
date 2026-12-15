@@ -200,7 +200,7 @@ jobs:
       - name: Check domain and engine for wasm32-unknown-unknown
         # wasm32 has no filesystem, clock or threads. If the kernel compiles
         # here, it can't depend on any of them (design.md §1, "phone last").
-        run: cargo check -p gymos-domain -p gymos-engine --target wasm32-unknown-unknown --locked
+        run: cargo check -p gymos-domain -p gymos-engine -p gymos-archive --target wasm32-unknown-unknown --locked
 
   # ---------------------------------------------------------------------------
   deny:

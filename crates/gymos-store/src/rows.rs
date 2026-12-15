@@ -19,12 +19,18 @@ mod exercise;
 mod session;
 mod set;
 
-pub(crate) use activity::{activities_page, delete_activity, load_activity, save_activity};
+pub(crate) use activity::{
+    activities_page, activity_was_deleted, delete_activity, list_activities, load_activity,
+    save_activity,
+};
 pub(crate) use command::{load_outcome, save_outcome};
+pub(crate) use entry::entry_owner;
 pub(crate) use exercise::{list_exercises, load_exercise, save_exercise};
 pub(crate) use session::{
-    delete_session, load_session, save_session, sessions_containing, sessions_page,
+    delete_session, load_session, save_session, session_summaries, session_was_deleted,
+    sessions_containing, sessions_page, unfinished_sessions,
 };
+pub(crate) use set::set_owner;
 
 use gymos_domain::{Load, Name, Note, Timestamp, UtcOffset, Uuid};
 

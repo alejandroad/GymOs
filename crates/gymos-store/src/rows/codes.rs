@@ -246,10 +246,12 @@ pub(crate) const fn outcome_code(outcome: CommandOutcome) -> (&'static str, Opti
         CommandOutcome::SetDeleted => ("set_deleted", None),
         CommandOutcome::ExerciseRemoved => ("exercise_removed", None),
         CommandOutcome::SessionDeleted => ("session_deleted", None),
+        CommandOutcome::SessionEdited => ("session_edited", None),
         CommandOutcome::ExerciseUpdated => ("exercise_updated", None),
         CommandOutcome::ActivityLogged(id) => ("activity_logged", Some(id.as_uuid())),
         CommandOutcome::ActivityEdited => ("activity_edited", None),
         CommandOutcome::ActivityDeleted => ("activity_deleted", None),
+        CommandOutcome::ArchiveImported => ("archive_imported", None),
     }
 }
 
@@ -270,10 +272,12 @@ pub(crate) fn outcome(kind: &str, id: Option<Uuid>) -> Option<CommandOutcome> {
         ("set_deleted", None) => CommandOutcome::SetDeleted,
         ("exercise_removed", None) => CommandOutcome::ExerciseRemoved,
         ("session_deleted", None) => CommandOutcome::SessionDeleted,
+        ("session_edited", None) => CommandOutcome::SessionEdited,
         ("exercise_updated", None) => CommandOutcome::ExerciseUpdated,
         ("activity_logged", Some(id)) => CommandOutcome::ActivityLogged(ActivityId::from_uuid(id)),
         ("activity_edited", None) => CommandOutcome::ActivityEdited,
         ("activity_deleted", None) => CommandOutcome::ActivityDeleted,
+        ("archive_imported", None) => CommandOutcome::ArchiveImported,
         _ => return None,
     })
 }
@@ -334,10 +338,12 @@ mod tests {
             CommandOutcome::SetDeleted,
             CommandOutcome::ExerciseRemoved,
             CommandOutcome::SessionDeleted,
+            CommandOutcome::SessionEdited,
             CommandOutcome::ExerciseUpdated,
             CommandOutcome::ActivityLogged(ActivityId::from_uuid(id)),
             CommandOutcome::ActivityEdited,
             CommandOutcome::ActivityDeleted,
+            CommandOutcome::ArchiveImported,
         ];
         for o in all {
             let (kind, id) = outcome_code(o);

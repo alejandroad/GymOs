@@ -47,7 +47,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::remove_exercise,
             commands::delete_session,
             commands::update_exercise,
-            commands::last_time,
+            commands::entry_guide,
             commands::log_run,
             commands::edit_run,
             commands::delete_run,
@@ -55,6 +55,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::export_archive,
             commands::preview_import,
             commands::import_archive,
+            commands::edit_session,
+            commands::unfinished_sessions,
         ])
         .error_handling(ErrorHandlingMode::Result)
         /* One TypeScript type per DTO. With phases, every type holding an

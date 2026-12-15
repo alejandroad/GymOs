@@ -1,5 +1,5 @@
 /** The inputs of a weight × reps set, shared by logging and editing. */
-import { type RefObject, useId } from "react";
+import { type FocusEvent as ReactFocusEvent, type RefObject, useId } from "react";
 
 import type { SetTypeDto } from "../bindings";
 import { setTypeLabel } from "../format";
@@ -12,6 +12,11 @@ interface Props {
   readonly onChange: (changed: Partial<SetDraft>) => void;
   readonly repsRef?: RefObject<HTMLInputElement | null>;
   readonly autoFocus?: boolean;
+}
+
+/** Typing in a filled field replaces the number, rather than making 100 into 100105. */
+function selectAll(event: ReactFocusEvent<HTMLInputElement>): void {
+  event.target.select();
 }
 
 export function SetFields({ draft, onChange, repsRef, autoFocus = false }: Props) {
@@ -27,6 +32,7 @@ export function SetFields({ draft, onChange, repsRef, autoFocus = false }: Props
           autoComplete="off"
           autoFocus={autoFocus}
           value={draft.load}
+          onFocus={selectAll}
           onChange={(e) => {
             onChange({ load: e.target.value });
           }}

@@ -1,52 +1,31 @@
 /**
- * "Last time": what this exercise will be compared with, next to where its
- * sets are logged (product §1.3). Rust picks the baseline; nothing is
- * computed here, and a failed read never blocks logging.
+ * "Last time": what this exercise is compared with, next to where its sets
+ * are logged (product §1.3). Rust picks the baseline.
  */
-import { useEffect, useState } from "react";
-
-import type { BaselineDto, SessionDto } from "../bindings";
 import { formatDay, formatEffort, formatMetrics, setTypeLabel } from "../format";
-import { reads } from "../ipc";
-
-export type LastTimeState =
-  | { readonly kind: "loading" }
-  | { readonly kind: "failed" }
-  | { readonly kind: "ready"; readonly baseline: BaselineDto | null };
-
-/**
- * Reads the baseline of one entry. It is read again whenever the session
- * is, because removing an entry can change which one it matches (DD-15).
- */
-export function useLastTime(session: SessionDto, entry: string): LastTimeState {
-  const [state, setState] = useState<LastTimeState>({ kind: "loading" });
-  useEffect(() => {
-    const stale = new AbortController();
-    void reads.lastTime(session.id, entry).then((result) => {
-      if (!stale.signal.aborted) {
-        setState(result.ok ? { kind: "ready", baseline: result.value } : { kind: "failed" });
-      }
-    });
-    return () => {
-      stale.abort();
-    };
-  }, [session, entry]);
-  return state;
-}
+import type { GuideState } from "./useGuide";
 
 interface Props {
-  readonly lastTime: LastTimeState;
+  readonly state: GuideState;
   readonly exerciseName: string;
+  readonly onRetry: () => void;
 }
 
-export function LastTime({ lastTime, exerciseName }: Props) {
-  if (lastTime.kind === "loading") {
+export function LastTime({ state, exerciseName, onRetry }: Props) {
+  if (state.kind === "loading") {
     return <p className="last-time muted">Last time: looking…</p>;
   }
-  if (lastTime.kind === "failed") {
-    return <p className="last-time muted">Last time couldn&apos;t be read. You can still log sets.</p>;
+  if (state.kind === "failed") {
+    return (
+      <p className="last-time muted">
+        Last time couldn&apos;t be read. You can still log sets.{" "}
+        <button type="button" className="link" aria-label={`Read last time again for ${exerciseName}`} onClick={onRetry}>
+          Read it again
+        </button>
+      </p>
+    );
   }
-  const { baseline } = lastTime;
+  const { baseline } = state.guide;
   if (baseline === null) {
     return <p className="last-time muted">First time</p>;
   }

@@ -8,6 +8,7 @@ import type {
   EffortDto,
   LoadDto,
   LoggedSetDto,
+  NextTargetDto,
   NewSetDto,
   SetTypeDto,
   WeightUnitDto,
@@ -47,7 +48,11 @@ function parseRpe(text: string): number | null {
   return Number(match[1]) * 2 + (match[2] === "5" ? 1 : 0);
 }
 
+/** No value is no rating, so RPE can stay selected for sets nobody rated. */
 function parseEffort(scale: EffortScale, text: string): EffortDto | null | "invalid" {
+  if (text.trim() === "") {
+    return null;
+  }
   switch (scale) {
     case "none":
       return null;
@@ -104,7 +109,7 @@ export function toDraft(set: LoggedSetDto): SetDraft | null {
   };
 }
 
-/** The load a new set starts with (C-6), and which set in this entry it came from. */
+/** The load a new set starts with (W-6), and which set in this entry it came from. */
 export interface StartingLoad {
   readonly load: string;
   readonly unit: WeightUnitDto;
@@ -117,14 +122,18 @@ function loadOf(set: LoggedSetDto | undefined): LoadDto | null {
 }
 
 /**
- * The load of the previous set in this entry, else of last time's first set
- * that isn't a warm-up, else empty in pounds (C-6). Never the reps: a set
- * must not be logged with reps nobody did.
+ * The next target's load (W-6), else that of the previous set in this entry,
+ * else of last time's first set that isn't a warm-up, else empty in pounds
+ * (C-6). Never the reps: a set must not be logged with reps nobody did.
  */
-export function startingLoad(sets: readonly LoggedSetDto[], lastTime: BaselineDto | null): StartingLoad {
+export function startingLoad(
+  sets: readonly LoggedSetDto[],
+  lastTime: BaselineDto | null,
+  next: NextTargetDto | null,
+): StartingLoad {
   const last = sets.at(-1);
   const previous = loadOf(last);
-  const start = previous ?? loadOf(lastTime?.entry.sets.find((set) => set.setType !== "warmup"));
+  const start = next?.load ?? previous ?? loadOf(lastTime?.entry.sets.find((set) => set.setType !== "warmup"));
   return {
     load: start === null ? EMPTY_SET.load : hundredths(start.hundredths),
     unit: start?.unit ?? EMPTY_SET.unit,

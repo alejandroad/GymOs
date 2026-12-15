@@ -21,9 +21,10 @@ pub use corrections::{delete_session, delete_set, edit_set, remove_exercise};
 pub use exercises::{create_exercise, list_exercises, update_exercise};
 pub use runs::{delete_run, edit_run, list_runs, log_run};
 pub use sessions::{
-    add_exercise, finish_session, get_session, list_sessions, log_set, set_deload, start_session,
+    add_exercise, edit_session, finish_session, get_session, list_sessions, log_set, set_deload,
+    start_session, unfinished_sessions,
 };
-pub use verdicts::{last_time, session_verdicts};
+pub use verdicts::{entry_guide, session_verdicts};
 
 use gymos_engine::{Command, CommandId, CommandKind, CommandOutcome, GymOs, Ports};
 

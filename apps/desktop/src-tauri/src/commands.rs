@@ -14,9 +14,10 @@ use tauri::{Manager as _, State, WebviewWindow};
 
 use crate::adapters::SystemClock;
 use crate::dto::{
-    BaselineDto, ExerciseChangesDto, ExerciseDto, ExportedDto, ImportPreviewDto, NewExerciseDto,
-    NewSessionDto, NewSetDto, RunCursorDto, RunPageDto, RunValuesDto, SessionCursorDto, SessionDto,
-    SessionPageDto, SessionVerdictsDto, TimestampDto,
+    EntryGuideDto, ExerciseChangesDto, ExerciseDto, ExportedDto, ImportPreviewDto, NewExerciseDto,
+    NewSessionDto, NewSetDto, RunCursorDto, RunPageDto, RunValuesDto, SessionChangesDto,
+    SessionCursorDto, SessionDto, SessionPageDto, SessionSummaryDto, SessionVerdictsDto,
+    TimestampDto,
 };
 use crate::error::{ErrorCode, IpcError};
 use crate::files::NativeDialogs;
@@ -84,7 +85,7 @@ pub(crate) async fn create_exercise(
     .await
 }
 
-/** Starts a session now; returns its ID. */
+/** Starts a session, empty or repeating a past one; returns its ID. */
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn start_session(
@@ -94,7 +95,7 @@ pub(crate) async fn start_session(
 ) -> Result<String, IpcError> {
     let app = startup.app()?;
     blocking("start_session", move || {
-        handlers::start_session(&app, &command_id, session)
+        handlers::start_session(&app, SystemClock::new().now(), &command_id, &session)
     })
     .await
 }
@@ -148,17 +149,49 @@ pub(crate) async fn set_deload(
     .await
 }
 
-/** Finishes a session now. */
+/** Finishes a session, now unless `endedAt` says when, without its empty exercises. */
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn finish_session(
     startup: State<'_, Startup>,
     command_id: String,
     session: String,
+    ended_at: Option<TimestampDto>,
 ) -> Result<(), IpcError> {
     let app = startup.app()?;
     blocking("finish_session", move || {
-        handlers::finish_session(&app, &command_id, &session)
+        let now = SystemClock::new().now();
+        handlers::finish_session(&app, now, &command_id, &session, ended_at)
+    })
+    .await
+}
+
+/** Replaces a session's title, note and times. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn edit_session(
+    startup: State<'_, Startup>,
+    command_id: String,
+    session: String,
+    changes: SessionChangesDto,
+) -> Result<(), IpcError> {
+    let app = startup.app()?;
+    blocking("edit_session", move || {
+        let now = SystemClock::new().now();
+        handlers::edit_session(&app, now, &command_id, &session, &changes)
+    })
+    .await
+}
+
+/** Every session in progress, newest first. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn unfinished_sessions(
+    startup: State<'_, Startup>,
+) -> Result<Vec<SessionSummaryDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("unfinished_sessions", move || {
+        handlers::unfinished_sessions(&app)
     })
     .await
 }
@@ -285,17 +318,17 @@ pub(crate) async fn update_exercise(
     .await
 }
 
-/** What an entry is compared with, or `null` the first time. */
+/** Last time, what to beat and how each logged set compares, for one entry. */
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn last_time(
+pub(crate) async fn entry_guide(
     startup: State<'_, Startup>,
     session: String,
     entry: String,
-) -> Result<Option<BaselineDto>, IpcError> {
+) -> Result<EntryGuideDto, IpcError> {
     let app = startup.app()?;
-    blocking("last_time", move || {
-        handlers::last_time(&app, &session, &entry)
+    blocking("entry_guide", move || {
+        handlers::entry_guide(&app, &session, &entry)
     })
     .await
 }

@@ -62,6 +62,11 @@ pub struct Timestamp {
 }
 
 impl Timestamp {
+    /** 0000-01-01T00:00:00.000Z, in milliseconds since the Unix epoch. */
+    const YEAR_0_MILLIS: i64 = -62_167_219_200_000;
+    /** 9999-12-31T23:59:59.999Z. */
+    const END_OF_YEAR_9999_MILLIS: i64 = 253_402_300_799_999;
+
     /**
      * Builds a timestamp from milliseconds since the Unix epoch (UTC) and
      * the local offset in effect at that moment.
@@ -81,6 +86,20 @@ impl Timestamp {
     /** The local offset the user was in. */
     pub const fn offset(self) -> UtcOffset {
         self.offset
+    }
+
+    /**
+     * Whether the year has four digits (0000 to 9999), both in UTC and on
+     * the user's clock. RFC 3339, and so the archive format, can't write
+     * any other year, so nothing the user enters should have one.
+     */
+    pub const fn has_four_digit_year(self) -> bool {
+        const fn within(millis: i64) -> bool {
+            Timestamp::YEAR_0_MILLIS <= millis && millis <= Timestamp::END_OF_YEAR_9999_MILLIS
+        }
+        /* UTC first: after that, adding the offset can't overflow. The cast
+         * only widens; `i64::from` isn't const. */
+        within(self.unix_millis) && within(self.unix_millis + self.offset.minutes() as i64 * 60_000)
     }
 
     /** True if `self` happened strictly before `other`, regardless of offset. */
@@ -106,6 +125,34 @@ mod tests {
             UtcOffset::from_minutes(18 * 60 + 1),
             Err(TimeError::OffsetOutOfRange(1081))
         );
+    }
+
+    #[test]
+    fn a_year_has_four_digits_in_utc_and_on_the_users_clock() {
+        let at =
+            |millis, minutes| Timestamp::new(millis, UtcOffset::from_minutes(minutes).unwrap());
+        let (first, last) = (-62_167_219_200_000, 253_402_300_799_999);
+        for (millis, offset, expected) in [
+            (0, 0, true),
+            (first, 0, true),
+            (first, 1, true),
+            (first, -1, false),
+            (first - 1, 0, false),
+            (first - 1, 1, false),
+            (last, 0, true),
+            (last, -1, true),
+            (last, 1, false),
+            (last + 1, 0, false),
+            (last + 1, -1, false),
+            (i64::MIN, -1_080, false),
+            (i64::MAX, 1_080, false),
+        ] {
+            assert_eq!(
+                at(millis, offset).has_four_digit_year(),
+                expected,
+                "{millis} at {offset}"
+            );
+        }
     }
 
     #[test]

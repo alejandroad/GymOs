@@ -22,11 +22,15 @@
  * GymOs<P: Ports>
  *   execute(Command)                -> CommandOutcome      one store.write each
  *   last_time(session, entry)       -> Option<Baseline>    one store.read
+ *   entry_guide(session, entry)     -> EntryGuide          one store.read
  *   session_verdicts(session)       -> SessionVerdicts     one store.read
  *   exercises()                     -> Vec<Exercise>       one store.read
  *   session(session)                -> Session             one store.read
- *   sessions_before(cursor, limit)  -> Vec<SessionHeader>  one store.read
+ *   sessions_before(cursor, limit)  -> Vec<SessionSummary> one store.read
+ *   unfinished_sessions()           -> Vec<SessionSummary> one store.read
  *   activities_before(kind, …)      -> Vec<Activity>       one store.read
+ *   export_snapshot()               -> Snapshot            one store.read
+ *   preview_import(snapshot)        -> ImportPreview       one store.read
  * ```
  */
 
@@ -34,16 +38,23 @@ mod command;
 mod commands;
 mod error;
 mod gymos;
+mod import;
 mod load;
 mod ports;
 mod queries;
 
 pub use command::{Command, CommandId, CommandKind, CommandOutcome};
 pub use commands::{
-    AddExercise, CreateExercise, DeleteActivity, DeleteSession, DeleteSet, EditActivity, EditSet,
-    FinishSession, LogActivity, LogSet, RemoveExercise, SetDeload, StartSession, UpdateExercise,
+    AddExercise, CreateExercise, DeleteActivity, DeleteSession, DeleteSet, EditActivity,
+    EditSession, EditSet, FinishSession, ImportArchive, LogActivity, LogSet, RemoveExercise,
+    SetDeload, StartSession, UpdateExercise,
 };
 pub use error::{DomainError, EngineError, Missing, RepoError};
 pub use gymos::GymOs;
-pub use ports::{Clock, IdGen, Ports, ReadTx, SessionHeader, Store, WriteTx};
-pub use queries::{Baseline, BaselineRule, EntryOutcome, EntryVerdict, SessionVerdicts};
+pub use import::{
+    ImportCounts, ImportError, ImportItem, ImportPreview, Snapshot, SnapshotPlace, SnapshotProblem,
+};
+pub use ports::{Clock, IdGen, Ports, ReadTx, SessionHeader, SessionSummary, Store, WriteTx};
+pub use queries::{
+    Baseline, BaselineRule, EntryGuide, EntryOutcome, EntryVerdict, NextTargets, SessionVerdicts,
+};

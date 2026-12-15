@@ -165,6 +165,7 @@ fn seed<S: Store + Clone>(gym: &TestGym<S>) -> History {
                 format: ImportFormat::Strong,
                 importer_version: 3,
             },
+            repeat: None,
         })
         .unwrap()
     else {

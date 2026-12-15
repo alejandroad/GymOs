@@ -8,6 +8,8 @@
  * methods that check those rules.
  */
 
+use std::collections::BTreeSet;
+
 use thiserror::Error;
 
 use crate::exercise::{Exercise, TrackingMode};
@@ -23,6 +25,9 @@ pub enum SessionError {
     /** The end time is before the start time. */
     #[error("a session cannot end before it starts")]
     EndsBeforeStart,
+    /** An end time was given for a session that isn't finished. */
+    #[error("a session in progress has no end time to correct")]
+    NotFinished,
     /** An entry with this ID is already in the session. */
     #[error("entry {0} is already in this session")]
     DuplicateEntry(SessionExerciseId),
@@ -205,6 +210,47 @@ impl Session {
     }
 
     /**
+     * Corrects when the session happened, in one step: moving the start and
+     * the end one at a time would refuse valid moves, such as moving a whole
+     * session to the next day. `ended_at: None` keeps the end as it is.
+     *
+     * This never finishes or reopens a session;
+     * [`finish`](Session::finish) does the former.
+     *
+     * # Errors
+     *
+     * - [`SessionError::NotFinished`] if `ended_at` is given for a session
+     *   in progress.
+     * - [`SessionError::EndsBeforeStart`] if the session would end before it
+     *   starts. It is then unchanged.
+     */
+    pub fn reschedule(
+        &mut self,
+        started_at: Timestamp,
+        ended_at: Option<Timestamp>,
+    ) -> Result<(), SessionError> {
+        if ended_at.is_some() && self.ended_at.is_none() {
+            return Err(SessionError::NotFinished);
+        }
+        let ended_at = ended_at.or(self.ended_at);
+        if ended_at.is_some_and(|end| end.is_before(started_at)) {
+            return Err(SessionError::EndsBeforeStart);
+        }
+        self.started_at = started_at;
+        self.ended_at = ended_at;
+        Ok(())
+    }
+
+    /**
+     * Removes every entry nothing was recorded in: no sets and no note. An
+     * exercise that was planned and then skipped is one.
+     */
+    pub fn remove_empty_exercises(&mut self) {
+        self.exercises
+            .retain(|entry| !entry.sets().is_empty() || entry.note().is_some());
+    }
+
+    /**
      * Appends an exercise. The same exercise may appear more than once;
      * each entry is told apart by its [`SessionExerciseId`].
      *
@@ -218,6 +264,28 @@ impl Session {
             return Err(SessionError::DuplicateEntry(exercise.id()));
         }
         self.exercises.push(exercise);
+        Ok(())
+    }
+
+    /**
+     * Replaces every entry at once. To rebuild a session that is already
+     * complete, this takes one pass however many entries it has, where
+     * repeated [`add_exercise`](Session::add_exercise) calls compare each
+     * entry with all the earlier ones.
+     *
+     * # Errors
+     *
+     * [`SessionError::DuplicateEntry`] if two entries have the same ID. The
+     * session is then unchanged.
+     */
+    pub fn set_exercises(&mut self, exercises: Vec<SessionExercise>) -> Result<(), SessionError> {
+        let mut seen = BTreeSet::new();
+        for entry in &exercises {
+            if !seen.insert(entry.id()) {
+                return Err(SessionError::DuplicateEntry(entry.id()));
+            }
+        }
+        self.exercises = exercises;
         Ok(())
     }
 
@@ -416,6 +484,71 @@ mod tests {
         assert_eq!(session.ended_at(), None);
     }
 
+    fn finished(started_at: i64, ended_at: i64) -> Session {
+        let mut session = Session::start(
+            SessionId::from_uuid(Uuid::from_u128(3)),
+            at(started_at),
+            Source::Manual,
+        );
+        session.finish(at(ended_at)).unwrap();
+        session
+    }
+
+    #[test]
+    fn both_times_move_in_one_step() {
+        /* One at a time, either order would end before it starts. */
+        let mut later = finished(1_000, 2_000);
+        later.reschedule(at(5_000), Some(at(6_000))).unwrap();
+        assert_eq!(later, finished(5_000, 6_000));
+        later.reschedule(at(1_000), Some(at(2_000))).unwrap();
+        assert_eq!(later, finished(1_000, 2_000));
+    }
+
+    #[test]
+    fn rescheduling_keeps_an_end_it_is_not_given() {
+        let mut session = finished(1_000, 2_000);
+        session.reschedule(at(1_500), None).unwrap();
+        assert_eq!(session, finished(1_500, 2_000));
+        for (start, end) in [(2_001, None), (1_000, Some(at(999)))] {
+            assert_eq!(
+                session.reschedule(at(start), end),
+                Err(SessionError::EndsBeforeStart)
+            );
+            assert_eq!(session, finished(1_500, 2_000), "unchanged");
+        }
+    }
+
+    #[test]
+    fn rescheduling_never_finishes_a_session() {
+        let mut session = Session::start(
+            SessionId::from_uuid(Uuid::from_u128(3)),
+            at(1_000),
+            Source::Manual,
+        );
+        assert_eq!(
+            session.reschedule(at(500), Some(at(2_000))),
+            Err(SessionError::NotFinished)
+        );
+        assert_eq!(session.started_at(), at(1_000), "unchanged");
+        session.reschedule(at(500), None).unwrap();
+        assert_eq!((session.started_at(), session.ended_at()), (at(500), None));
+    }
+
+    #[test]
+    fn only_entries_with_nothing_recorded_are_empty() {
+        let mut session = finished(0, 1);
+        let mut noted = SessionExercise::new(entry_id(12), &bench());
+        noted.set_note(Some(Note::new("elbow pain, skipped").unwrap()));
+        let mut logged = three_sets();
+        logged.set_note(None);
+        let empty = |id| SessionExercise::new(entry_id(id), &bench());
+        session
+            .set_exercises(vec![empty(1), logged.clone(), noted.clone(), empty(2)])
+            .unwrap();
+        session.remove_empty_exercises();
+        assert_eq!(session.exercises(), [logged, noted]);
+    }
+
     #[test]
     fn logs_sets_through_the_session() {
         let mut session = Session::start(
@@ -498,6 +631,24 @@ mod tests {
             Err(SessionError::DuplicateEntry(entry_id(10)))
         );
         assert_eq!(session.exercises().len(), 1);
+    }
+
+    #[test]
+    fn replacing_every_entry_refuses_a_duplicate_and_changes_nothing() {
+        let entry = |id| SessionExercise::new(entry_id(id), &bench());
+        let mut session = Session::start(
+            SessionId::from_uuid(Uuid::from_u128(1)),
+            at(0),
+            Source::Manual,
+        );
+        session.add_exercise(entry(10)).unwrap();
+        assert_eq!(
+            session.set_exercises(vec![entry(11), entry(12), entry(11)]),
+            Err(SessionError::DuplicateEntry(entry_id(11)))
+        );
+        assert_eq!(session.exercises(), [entry(10)]);
+        session.set_exercises(vec![entry(12), entry(11)]).unwrap();
+        assert_eq!(session.exercises(), [entry(12), entry(11)]);
     }
 
     fn bench_set(id: u128, reps: u16) -> LoggedSet {
