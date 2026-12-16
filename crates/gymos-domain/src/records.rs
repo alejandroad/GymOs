@@ -1,5 +1,6 @@
 /*!
- * Records: the data behind the stats and medals page (product §3.5).
+ * Records: every best you have set, and the medals for setting them
+ * (product §3.5, PROMPT-8).
  *
  * One [`Record`] type covers every PR, so a single page can show a bench
  * 5RM, a 5 km time and a best VO2 max side by side.
@@ -9,11 +10,36 @@
  * - The **kind** is a closed enum: each kind is a rule with its own detector
  *   and its own explanation, and the compiler checks every rule handles it.
  *
- * Records are **derived data**. They are computed from sessions, activities
- * and measurements, keyed by [`ALGORITHM_VERSION`](crate::ALGORITHM_VERSION),
- * fully recomputable, and never synced or exported. This module defines the
- * types; the detectors arrive with the PR engine.
+ * Records are **derived data**, computed on read from the whole history
+ * (PROMPT-8 R-2) and never stored, synced or exported:
+ *
+ * - [`lift_categories`], [`run_categories`] and [`overall_categories`] turn
+ *   the history into ranked [`Category`] lists, one effort per session,
+ *   run or period ([`lifts`](self), §5.2).
+ * - [`rank`] places each effort and awards its [`Medal`] (§5.1).
+ * - [`honours`] reduces one session's or run's placings to medals and
+ *   mentions (§5.3).
+ *
+ * The rules are versioned by [`RECORDS_VERSION`](crate::RECORDS_VERSION),
+ * apart from the verdicts' `ALGORITHM_VERSION`: a new record rule changes no
+ * verdict.
  */
+
+mod calendar;
+mod category;
+mod honours;
+mod lifts;
+mod overall;
+mod rank;
+mod runs;
+
+pub use calendar::{CalendarDay, CalendarMonth};
+pub use category::{Attempt, AttemptSource, Award, Category, Period};
+pub use honours::{Honour, honours};
+pub use lifts::{LiftSession, LiftSet, REP_MAX_LIMIT, lift_categories};
+pub use overall::overall_categories;
+pub use rank::{Medal, Placing, Ranking, rank};
+pub use runs::run_categories;
 
 use core::cmp::Ordering;
 
@@ -24,14 +50,34 @@ use crate::health::{HeartRate, Vo2Max};
 use crate::ids::{ActivityId, ExerciseId, MeasurementId, SessionId, SetId};
 use crate::measurement::MeasurementKind;
 use crate::metric::{Better, CustomValue};
+use crate::progression::compare::compare_exact_or_tolerant;
+use crate::progression::{E1rm, Volume};
 use crate::time::Timestamp;
-use crate::units::{Distance, DurationSecs, ElapsedTime, Mass, Reps};
+use crate::units::{Distance, DurationSecs, ElapsedTime, Load, Mass, Reps, WeightUnit};
 
-/** A record's value: one variant per kind of number a record can hold. */
+/**
+ * A record's value: one variant per kind of number a record can hold.
+ *
+ * `PartialEq` compares the variant's inputs, not its worth: 95 kg × 10 and
+ * 100 kg × 8 are two different `E1rm` values with the same e1RM. Rank with
+ * [`Quantity::compare`] or [`Quantity::outranks`], never with `==`.
+ */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Quantity {
-    /** A mass: a load, an e1RM, a volume per set. */
+    /** A mass with no entry unit, such as a measurement. */
     Mass(Mass),
+    /**
+     * A load as it was entered, so a comparison knows its unit: rep maxes
+     * and the heaviest load.
+     */
+    Load(Load),
+    /** An e1RM, with the set it was estimated from. */
+    E1rm(E1rm),
+    /**
+     * A volume (Σ load × reps), with the one unit every load behind it was
+     * entered in, or `None` when they were mixed.
+     */
+    Volume(Volume, Option<WeightUnit>),
     /** A rep count. */
     Reps(Reps),
     /** A set duration (a hold). */
@@ -58,6 +104,9 @@ impl Quantity {
     pub fn compare(&self, other: &Self) -> Option<Ordering> {
         match (self, other) {
             (Self::Mass(a), Self::Mass(b)) => Some(a.cmp(b)),
+            (Self::Load(a), Self::Load(b)) => Some(a.mass().cmp(&b.mass())),
+            (Self::E1rm(a), Self::E1rm(b)) => Some(a.cmp_exact(*b)),
+            (Self::Volume(a, _), Self::Volume(b, _)) => Some(a.cmp(b)),
             (Self::Reps(a), Self::Reps(b)) => Some(a.cmp(b)),
             (Self::Duration(a), Self::Duration(b)) => Some(a.cmp(b)),
             (Self::Elapsed(a), Self::Elapsed(b)) => Some(a.cmp(b)),
@@ -80,6 +129,91 @@ impl Quantity {
             Better::Lower => ordering == Ordering::Less,
         })
     }
+
+    /**
+     * Whether `self` beats `other` under the record rule (PROMPT-8 §5.1
+     * rule 5): exact when both were entered in one unit, and within 0.5%
+     * counts as a tie across units, as in `progression/compare.rs`. Values
+     * with no entry unit compare exactly. `None` when the two can't be
+     * compared.
+     *
+     * This is not transitive across units (A ties B, B ties C, A beats C),
+     * so never sort with it.
+     */
+    pub fn outranks(&self, other: &Self, better: Better) -> Option<bool> {
+        let ordering = match (self, other) {
+            (Self::Load(a), Self::Load(b)) => compare_exact_or_tolerant(
+                i128::from(a.mass().nanograms()),
+                i128::from(b.mass().nanograms()),
+                a.unit() == b.unit(),
+            ),
+            (Self::E1rm(a), Self::E1rm(b)) => compare_exact_or_tolerant(
+                a.scaled(),
+                b.scaled(),
+                a.load().unit() == b.load().unit(),
+            ),
+            (Self::Volume(a, a_unit), Self::Volume(b, b_unit)) => compare_exact_or_tolerant(
+                a.nanogram_reps(),
+                b.nanogram_reps(),
+                a_unit.is_some() && a_unit == b_unit,
+            ),
+            _ => self.compare(other)?,
+        };
+        Some(match better {
+            Better::Higher => ordering == Ordering::Greater,
+            Better::Lower => ordering == Ordering::Less,
+        })
+    }
+
+    /**
+     * Whether [`Quantity::outranks`] is a total order over values like this
+     * one: true unless the value carries an entry unit, whose cross-unit
+     * tolerance isn't transitive. Ranking uses it to binary-search.
+     */
+    pub(crate) const fn ranks_exactly(&self) -> bool {
+        !matches!(self, Self::Load(_) | Self::E1rm(_) | Self::Volume(..))
+    }
+
+    /**
+     * The exact integer a value with an entry unit is compared by, with its
+     * kind (0 load, 1 e1RM, 2 volume). [`Quantity::outranks`] never says one
+     * value beats another unless both are the same kind and its key is
+     * strictly greater; ranking uses that to skip what can't be beaten.
+     */
+    pub(crate) fn exact_key(&self) -> Option<(u8, i128)> {
+        match self {
+            Self::Load(load) => Some((0, i128::from(load.mass().nanograms()))),
+            Self::E1rm(e1rm) => Some((1, e1rm.scaled())),
+            Self::Volume(volume, _) => Some((2, volume.nanogram_reps())),
+            Self::Mass(_)
+            | Self::Reps(_)
+            | Self::Duration(_)
+            | Self::Elapsed(_)
+            | Self::Distance(_)
+            | Self::Count(_)
+            | Self::Vo2Max(_)
+            | Self::HeartRate(_)
+            | Self::Custom(_) => None,
+        }
+    }
+
+    /** The one entry unit behind the value, if it has one. */
+    pub(crate) const fn entry_unit(&self) -> Option<WeightUnit> {
+        match self {
+            Self::Load(load) => Some(load.unit()),
+            Self::E1rm(e1rm) => Some(e1rm.load().unit()),
+            Self::Volume(_, unit) => *unit,
+            Self::Mass(_)
+            | Self::Reps(_)
+            | Self::Duration(_)
+            | Self::Elapsed(_)
+            | Self::Distance(_)
+            | Self::Count(_)
+            | Self::Vo2Max(_)
+            | Self::HeartRate(_)
+            | Self::Custom(_) => None,
+        }
+    }
 }
 
 /** What a record is about. Open-ended: any exercise, kind or series. */
@@ -95,31 +229,91 @@ pub enum Subject {
     Overall,
 }
 
-/** A standard race distance for "fastest time" records. */
+/**
+ * A standard running distance for "fastest time" records: the 14 that
+ * Strava tracks for running (PROMPT-8 R-5).
+ */
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StandardDistance {
+    /** 400 m. */
+    FourHundredMetres,
+    /** Half a mile (804.672 m). */
+    HalfMile,
+    /** 1 km. */
+    OneK,
     /** One mile (1609.344 m). */
     Mile,
+    /** Two miles (3218.688 m). */
+    TwoMiles,
     /** 5 km. */
     FiveK,
     /** 10 km. */
     TenK,
+    /** 15 km. */
+    FifteenK,
+    /** Ten miles (16 093.44 m). */
+    TenMiles,
+    /** 20 km. */
+    TwentyK,
     /** Half marathon (21.0975 km). */
     HalfMarathon,
+    /** 30 km. */
+    ThirtyK,
     /** Marathon (42.195 km). */
     Marathon,
+    /** 50 km. */
+    FiftyK,
 }
 
 impl StandardDistance {
+    /** Every distance, shortest first. */
+    pub const ALL: [Self; 14] = [
+        Self::FourHundredMetres,
+        Self::HalfMile,
+        Self::OneK,
+        Self::Mile,
+        Self::TwoMiles,
+        Self::FiveK,
+        Self::TenK,
+        Self::FifteenK,
+        Self::TenMiles,
+        Self::TwentyK,
+        Self::HalfMarathon,
+        Self::ThirtyK,
+        Self::Marathon,
+        Self::FiftyK,
+    ];
+
     /** The distance in millimetres. */
     pub const fn millimetres(self) -> u32 {
         match self {
+            Self::FourHundredMetres => 400_000,
+            Self::HalfMile => 804_672,
+            Self::OneK => 1_000_000,
             Self::Mile => 1_609_344,
+            Self::TwoMiles => 3_218_688,
             Self::FiveK => 5_000_000,
             Self::TenK => 10_000_000,
+            Self::FifteenK => 15_000_000,
+            Self::TenMiles => 16_093_440,
+            Self::TwentyK => 20_000_000,
             Self::HalfMarathon => 21_097_500,
+            Self::ThirtyK => 30_000_000,
             Self::Marathon => 42_195_000,
+            Self::FiftyK => 50_000_000,
         }
+    }
+
+    /**
+     * Whether a run of `distance` counts for this distance (R-5): from 0.5%
+     * under to 5% over it, both ends included, checked in integers. 3.1 mi
+     * (4.989 km) counts as a 5K; 4.95 km and 5.30 km don't. The 20K and
+     * the half marathon overlap by 8 m, and a run there counts for both.
+     */
+    pub const fn counts(self, distance: Distance) -> bool {
+        let run = distance.millimetres() as u64;
+        let standard = self.millimetres() as u64;
+        run * 1000 >= standard * 995 && run * 100 <= standard * 105
     }
 }
 
@@ -156,8 +350,17 @@ pub enum RecordKind {
     LongestHold,
 
     /* Endurance and carries */
-    /** Fastest time over a standard distance (whole-activity level only). */
+    /**
+     * Fastest elapsed time over a standard distance, on the road
+     * (whole-activity level only, R-5). A run with no environment counts
+     * as road.
+     */
     FastestDistance(StandardDistance),
+    /**
+     * The same on a treadmill, whose distance is the machine's estimate, so
+     * it never takes a road record (R-6).
+     */
+    FastestOnTreadmill(StandardDistance),
     /** Longest distance in one activity or carry. */
     LongestDistance,
     /** Longest single activity. */
@@ -186,7 +389,9 @@ impl RecordKind {
      */
     pub const fn fixed_better(self) -> Option<Better> {
         match self {
-            Self::FastestDistance(_) | Self::LeastAssistance(_) => Some(Better::Lower),
+            Self::FastestDistance(_) | Self::FastestOnTreadmill(_) | Self::LeastAssistance(_) => {
+                Some(Better::Lower)
+            }
             Self::BestValue => None,
             Self::RepMax(_)
             | Self::EstimatedOneRepMax
@@ -383,8 +588,75 @@ mod tests {
         assert_eq!(secs(1_350).beats(&secs(1_350), Better::Lower), Some(false));
     }
 
+    fn load(hundredths: u32, unit: WeightUnit) -> Quantity {
+        Quantity::Load(Load::new(hundredths, unit).unwrap())
+    }
+
+    fn e1rm(hundredths: u32, reps: u16) -> Quantity {
+        let load = Load::new(hundredths, WeightUnit::Kilograms).unwrap();
+        Quantity::E1rm(E1rm::of_set(load, Reps::new(reps).unwrap(), None).unwrap())
+    }
+
+    #[test]
+    fn loads_outrank_exactly_in_one_unit() {
+        let kg = |h| load(h, WeightUnit::Kilograms);
+        assert_eq!(kg(10_025).outranks(&kg(10_000), Better::Higher), Some(true));
+        assert_eq!(
+            kg(10_000).outranks(&kg(10_000), Better::Higher),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn loads_tie_within_half_a_percent_across_units() {
+        let hundred = load(10_000, WeightUnit::Kilograms);
+        /* 220.5 lb is 17 g more than 100 kg: a tie, not a PR. */
+        let close = load(22_050, WeightUnit::Pounds);
+        assert_eq!(close.outranks(&hundred, Better::Higher), Some(false));
+        assert_eq!(close.compare(&hundred), Some(Ordering::Greater));
+        /* 222 lb is 100.70 kg: beyond 0.5%. */
+        let heavier = load(22_200, WeightUnit::Pounds);
+        assert_eq!(heavier.outranks(&hundred, Better::Higher), Some(true));
+    }
+
+    #[test]
+    fn equal_e1rms_from_different_sets_tie_but_are_not_equal() {
+        /* 95 × 10 and 100 × 8 are both 126.67 kg. */
+        let a = e1rm(9_500, 10);
+        let b = e1rm(10_000, 8);
+        assert_ne!(a, b);
+        assert_eq!(a.compare(&b), Some(Ordering::Equal));
+        assert_eq!(a.outranks(&b, Better::Higher), Some(false));
+        assert_eq!(e1rm(10_250, 6).outranks(&a, Better::Higher), Some(false));
+    }
+
+    #[test]
+    fn volumes_hold_any_size_and_are_tolerant_only_when_mixed() {
+        let v = |kg_reps: i128, unit| {
+            Quantity::Volume(
+                Volume::from_nanogram_reps(kg_reps * 1_000_000_000_000),
+                unit,
+            )
+        };
+        let kg = Some(WeightUnit::Kilograms);
+        /* 40 t: far over what a Mass can hold. */
+        assert_eq!(
+            v(40_001, kg).outranks(&v(40_000, kg), Better::Higher),
+            Some(true)
+        );
+        assert_eq!(
+            v(40_001, None).outranks(&v(40_000, kg), Better::Higher),
+            Some(false)
+        );
+        assert_eq!(
+            v(40_001, None).outranks(&v(40_000, None), Better::Higher),
+            Some(false)
+        );
+    }
+
     #[test]
     fn different_quantities_cannot_be_compared() {
+        assert_eq!(secs(1).outranks(&Quantity::Count(1), Better::Higher), None);
         assert_eq!(secs(1).compare(&Quantity::Count(1)), None);
     }
 
@@ -392,6 +664,28 @@ mod tests {
     fn standard_distances_are_exact() {
         assert_eq!(StandardDistance::Mile.millimetres(), 1_609_344);
         assert_eq!(StandardDistance::Marathon.millimetres(), 42_195_000);
+        assert_eq!(StandardDistance::ALL.len(), 14);
+        assert!(
+            StandardDistance::ALL
+                .windows(2)
+                .all(|pair| pair[0].millimetres() < pair[1].millimetres())
+        );
+    }
+
+    #[test]
+    fn a_distance_counts_from_half_a_percent_under_to_five_over() {
+        let mm = |mm| Distance::from_millimetres(mm).unwrap();
+        let five_k = StandardDistance::FiveK;
+        assert!(five_k.counts(mm(4_975_000)));
+        assert!(!five_k.counts(mm(4_974_999)));
+        assert!(five_k.counts(mm(5_250_000)));
+        assert!(!five_k.counts(mm(5_250_001)));
+        /* 3.1 mi, as typed in hundredths of a mile. */
+        assert!(five_k.counts(mm(4_988_966)));
+        /* 20.992 km to 21.000 km is both a 20K and a half marathon. */
+        assert!(StandardDistance::TwentyK.counts(mm(20_995_000)));
+        assert!(StandardDistance::HalfMarathon.counts(mm(20_995_000)));
+        assert!(!StandardDistance::HalfMarathon.counts(mm(20_992_000)));
     }
 
     #[test]

@@ -18,7 +18,7 @@ mod store;
 
 pub use clock::Clock;
 pub use ids::IdGen;
-pub use store::{ReadTx, SessionHeader, SessionSummary, Store, WriteTx};
+pub use store::{ReadTx, SessionHeader, SessionSummary, Store, TrainingHistory, WriteTx};
 
 /**
  * One concrete implementation of every port.

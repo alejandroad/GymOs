@@ -152,7 +152,13 @@ cargo nextest run -p gymos-domain
 cargo nextest run -p gymos-domain progression::verdict
 
 # Golden and property-based tests live in crates/gymos-domain/tests/
-# (golden.rs, targets.rs, properties.rs) and run as part of the commands above.
+# (golden.rs, targets.rs, properties.rs, medals.rs) and run as part of the commands above.
+
+# The records time budget (DD-18): ten years of training in a temporary
+# database, timed in a release build. Not a CI gate: run it on your machine
+# after changing a records rule or the history read. It prints the 95th
+# percentile of each read and fails over 100 ms (board) or 20 ms (one card).
+cargo test --release -p gymos-store --test records_budget -- --ignored --nocapture
 ```
 
 ## Lint and format

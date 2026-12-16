@@ -1,0 +1,12 @@
+# PROMPT-8 §6, "All families, bench press, one set per session", as R-11 A
+# amended it: e1RM and the heaviest load earn medals; rep maxes (2–20) and
+# volumes are mentions, ranked the same way but with no medal.
+#
+# A mention reads "best N" for place 1 (naming the highest rep count at
+# that place), "2nd" or "3rd", or "-" when nothing was beaten.
+#
+# set         | e1rm   | heaviest | e1rm medal | rep max mention | set volume | session volume
+100 kg × 5    | 116.67 | -        | -          | -               | -          | -
+95 kg × 10    | 126.67 | -        | gold       | -               | best       | best
+102.5 kg × 6  | 123.00 | gold     | silver     | best 6          | 2nd        | 2nd
+100 kg × 8    | 126.67 | bronze   | silver     | best 8          | 2nd        | 2nd

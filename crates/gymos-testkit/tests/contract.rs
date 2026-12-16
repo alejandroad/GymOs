@@ -112,6 +112,11 @@ fn ids_belong_to_one_session_for_good() -> Result<(), EngineError> {
 }
 
 #[test]
+fn training_history_reads_every_live_lift() -> Result<(), EngineError> {
+    scenarios::training_history_reads_every_live_lift(&FakeStore::new())
+}
+
+#[test]
 fn run_all_covers_every_scenario() -> Result<(), EngineError> {
     scenarios::run_all(FakeStore::new)
 }

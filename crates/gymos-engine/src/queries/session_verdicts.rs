@@ -23,9 +23,9 @@
  *   migration, and each verdict carries the version it was computed with.
  *
  * The cost is a few lookups per entry, small for one user's history. Each
- * verdict uses the exercise's *current* scheme (D-2). Records are the
- * exception to compute-on-read (DD-14): they are materialized, because "best
- * ever" needs the whole history.
+ * verdict uses the exercise's *current* scheme (D-2). Records are computed
+ * on read too (PROMPT-8 R-2, `records.rs`): they read the whole history in a
+ * fixed number of statements, within a measured time budget.
  */
 
 use gymos_domain::progression::{

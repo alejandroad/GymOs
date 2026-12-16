@@ -27,6 +27,7 @@ mod archive;
 mod exercise;
 mod guide;
 mod ids;
+mod records;
 mod run;
 mod session;
 mod sets;
@@ -44,6 +45,12 @@ pub use guide::{
     TargetDto, TargetKindDto, TargetSetDto,
 };
 pub use ids::{activity_id, command_id, entry_id, exercise_id, session_id, set_id};
+pub use records::{
+    AchievementDto, AwardDto, DistanceAmountDto, FeatDto, MassTextDto, MedalCountsDto, MedalDto,
+    MedalledDto, PaceDto, PeriodDto, RankedRowDto, RecordKindDto, RecordPageDto, RecordSummaryDto,
+    RecordsBoardDto, RunMedalsDto, SessionMedalsDto, StandardDistanceDto, SubjectDto, TimeTextDto,
+    ValueDto,
+};
 pub use run::{
     DistanceInputDto, DistanceTextDto, DistanceUnitDto, EnvironmentDto, RunCursorDto,
     RunDistanceDto, RunDto, RunPageDto, RunValues, RunValuesDto,

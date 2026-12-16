@@ -184,6 +184,20 @@ pub(crate) fn load_session(conn: &Connection, id: SessionId) -> Result<Option<Se
 }
 
 /**
+ * The sessions with a live entry for `?1`. `IN` reads that exercise's entries
+ * once through `session_entries_by_exercise`; an `EXISTS` per session would
+ * walk them again for every session (R-2's budget: 195 ms on ten years).
+ */
+const SESSIONS_CONTAINING: &str =
+    "SELECT s.id, s.started_utc_ms, s.started_offset_min, s.ended_utc_ms,
+            s.ended_offset_min, s.template_id, s.deload
+     FROM sessions AS s
+     WHERE s.deleted = 0
+       AND s.id IN (SELECT e.session_id FROM session_entries AS e
+                    WHERE e.exercise_id = ?1 AND e.deleted = 0)
+     ORDER BY s.started_utc_ms, s.id";
+
+/**
  * Every live session with a live entry for `exercise`, oldest first. The
  * store applies no business rule here (PROMPT-3 §6.1): unfinished and
  * deload sessions are listed too.
@@ -192,23 +206,28 @@ pub(crate) fn sessions_containing(
     conn: &Connection,
     exercise: ExerciseId,
 ) -> Result<Vec<SessionHeader>, RepoError> {
-    let mut statement = conn
-        .prepare_cached(
-            "SELECT s.id, s.started_utc_ms, s.started_offset_min, s.ended_utc_ms,
-                    s.ended_offset_min, s.template_id, s.deload
-             FROM sessions AS s
-             WHERE s.deleted = 0
-               AND EXISTS (SELECT 1 FROM session_entries AS e
-                           WHERE e.session_id = s.id AND e.exercise_id = ?1
-                             AND e.deleted = 0)
-             ORDER BY s.started_utc_ms, s.id",
-        )
-        .repo()?;
+    let mut statement = conn.prepare_cached(SESSIONS_CONTAINING).repo()?;
     let rows = statement
         .query_map([blob(exercise.as_uuid())], RawHeader::read)
         .repo()?;
     let mut headers = Vec::new();
     for raw in rows {
+        headers.push(raw.repo()?.into_header()?);
+    }
+    Ok(headers)
+}
+
+/** Every live session's header, in no particular order (PROMPT-8 §5.4). */
+pub(crate) fn session_headers(conn: &Connection) -> Result<Vec<SessionHeader>, RepoError> {
+    let mut statement = conn
+        .prepare_cached(
+            "SELECT id, started_utc_ms, started_offset_min, ended_utc_ms,
+                    ended_offset_min, template_id, deload
+             FROM sessions WHERE deleted = 0",
+        )
+        .repo()?;
+    let mut headers = Vec::new();
+    for raw in statement.query_map([], RawHeader::read).repo()? {
         headers.push(raw.repo()?.into_header()?);
     }
     Ok(headers)
@@ -469,6 +488,23 @@ mod tests {
             .query_map(params, |row| row.get::<_, String>(3))
             .unwrap();
         steps.map(Result::unwrap).collect::<Vec<_>>().join("\n")
+    }
+
+    /** The session lookup reads the exercise's entries once, not once per session. */
+    #[test]
+    fn sessions_with_an_exercise_are_found_through_its_entries() {
+        let conn = open::memory().unwrap();
+        let mut statement = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {SESSIONS_CONTAINING}"))
+            .unwrap();
+        let plan = statement
+            .query_map([[0_u8; 16]], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(plan.contains("LIST SUBQUERY"), "{plan}");
+        assert!(!plan.contains("SCAN s"), "{plan}");
     }
 
     #[test]

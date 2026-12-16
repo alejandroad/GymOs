@@ -14,12 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gymos_domain::{
-    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Session, SessionExerciseId,
-    SessionId, SetId, Timestamp,
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, LiftSet, Session, SessionExerciseId,
+    SessionId, SetId, SetMetrics, Timestamp,
 };
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, SessionSummary,
-    Store, WriteTx,
+    Store, TrainingHistory, WriteTx,
 };
 
 /** Everything a [`FakeStore`] holds. Compare two snapshots to prove nothing changed. */
@@ -71,6 +71,34 @@ impl FakeState {
             .filter(|s| s.exercises().iter().any(|e| e.exercise() == exercise))
             .map(SessionHeader::of)
             .collect()
+    }
+
+    /** The port's training history, from the live sessions in ID order. */
+    fn training_history(&self, exercise: Option<ExerciseId>) -> TrainingHistory {
+        let wanted = |id: ExerciseId| exercise.is_none_or(|only| only == id);
+        let mut history = TrainingHistory::default();
+        for session in self.sessions.values() {
+            let mut contains = false;
+            for entry in session.exercises().iter().filter(|e| wanted(e.exercise())) {
+                contains = true;
+                for set in entry.sets() {
+                    if let SetMetrics::WeightReps { load, reps } = set.metrics {
+                        let lift = LiftSet {
+                            exercise: entry.exercise(),
+                            set: set.id,
+                            set_type: set.set_type,
+                            load,
+                            reps,
+                        };
+                        history.sets.push((session.id(), lift));
+                    }
+                }
+            }
+            if exercise.is_none() || contains {
+                history.sessions.push(SessionHeader::of(session));
+            }
+        }
+        history
     }
 
     fn exercise_list(&self) -> Vec<Exercise> {
@@ -272,6 +300,10 @@ impl ReadTx for FakeRead<'_> {
     fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
         Ok(self.state.set_owners.get(&id).copied())
     }
+
+    fn training_history(&self, exercise: Option<ExerciseId>) -> Result<TrainingHistory, RepoError> {
+        Ok(self.state.training_history(exercise))
+    }
 }
 
 impl ReadTx for FakeWrite {
@@ -342,6 +374,10 @@ impl ReadTx for FakeWrite {
 
     fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
         Ok(self.state.set_owners.get(&id).copied())
+    }
+
+    fn training_history(&self, exercise: Option<ExerciseId>) -> Result<TrainingHistory, RepoError> {
+        Ok(self.state.training_history(exercise))
     }
 }
 

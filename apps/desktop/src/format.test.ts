@@ -1,9 +1,24 @@
 /** Entered values are read and shown exactly, from integers. */
 import { describe, expect, it } from "vitest";
 
-import { formatEffort, formatLoad, formatMetrics, formatWhen, hundredths, parseCount, parseLoad } from "./format";
+import {
+  formatEffort,
+  formatLoad,
+  formatMetrics,
+  formatWhen,
+  hundredths,
+  parseCount,
+  parseLoad,
+  plotValue,
+} from "./format";
 
 describe("format", () => {
+  it("scales a chart point from Rust's hundredths, in one place", () => {
+    expect(plotValue(10_250)).toBe(102.5);
+    expect(plotValue(29_283)).toBe(292.83);
+    expect(plotValue(0)).toBe(0);
+  });
+
   it("reads loads exactly, without floats", () => {
     expect(parseLoad("102.5", "kg")).toEqual({ hundredths: 10_250, unit: "kg" });
     expect(parseLoad(" 102,25 ", "lb")).toEqual({ hundredths: 10_225, unit: "lb" });

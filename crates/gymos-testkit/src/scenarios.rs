@@ -14,12 +14,12 @@
 use gymos_domain::progression::{ProgressionScheme, RepRange};
 use gymos_domain::{
     Activity, ActivityId, ActivityKind, Distance, DurationSecs, Effort, Exercise, ExerciseId,
-    ImportFormat, Note, Rir, Session, SessionExercise, SessionExerciseId, SessionId, SetId,
-    SetMetrics, SetType, Source, TemplateId, Timestamp, TrackingMode, UtcOffset, Uuid,
+    ImportFormat, LiftSet, Note, Rir, Session, SessionExercise, SessionExerciseId, SessionId,
+    SetId, SetMetrics, SetType, Source, TemplateId, Timestamp, TrackingMode, UtcOffset, Uuid,
 };
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, IdGen, Missing, ReadTx, RepoError, SessionHeader,
-    SessionSummary, Store, WriteTx,
+    SessionSummary, Store, TrainingHistory, WriteTx,
 };
 
 use crate::builders::{
@@ -113,6 +113,7 @@ pub fn run_all<S: Store>(make: impl Fn() -> S) -> Result<(), EngineError> {
     activities_lists_every_kind(&make())?;
     deleted_is_told_apart_from_never_stored(&make())?;
     ids_belong_to_one_session_for_good(&make())?;
+    training_history_reads_every_live_lift(&make())?;
     Ok(())
 }
 
@@ -1141,4 +1142,147 @@ pub fn ids_belong_to_one_session_for_good<S: Store>(store: &S) -> Result<(), Eng
     owned_by(Some(session.id()))?;
     store.write(|tx| Ok(tx.delete_session(session.id())?))?;
     owned_by(Some(session.id()))
+}
+
+/** A one-minute hold. */
+#[expect(
+    clippy::expect_used,
+    reason = "fixture built from a known-valid literal; an invalid one is a bug in the scenario"
+)]
+fn one_minute() -> DurationSecs {
+    DurationSecs::new(60).expect("valid duration")
+}
+
+/** The weight × reps sets of `session` the history must return, in order. */
+fn lifts_of(session: &Session, only: Option<ExerciseId>) -> Vec<(SessionId, LiftSet)> {
+    session
+        .exercises()
+        .iter()
+        .filter(|entry| only.is_none_or(|id| id == entry.exercise()))
+        .flat_map(|entry| {
+            entry
+                .sets()
+                .iter()
+                .filter_map(move |set| match set.metrics {
+                    SetMetrics::WeightReps { load, reps } => Some((
+                        session.id(),
+                        LiftSet {
+                            exercise: entry.exercise(),
+                            set: set.id,
+                            set_type: set.set_type,
+                            load,
+                            reps,
+                        },
+                    )),
+                    SetMetrics::BodyweightReps { .. }
+                    | SetMetrics::WeightedBodyweight { .. }
+                    | SetMetrics::AssistedBodyweight { .. }
+                    | SetMetrics::Duration { .. }
+                    | SetMetrics::DistanceLoad { .. }
+                    | SetMetrics::RepsOnly { .. }
+                    | SetMetrics::TimeReps { .. } => None,
+                })
+        })
+        .collect()
+}
+
+/**
+ * `training_history` returns every live session and every live weight ×
+ * reps set of every type, grouped by session in ID order, then in entry and
+ * set order; with an exercise, only the sessions containing it and only its
+ * sets. Deleted sessions and sets are gone, and so are other modes' sets.
+ *
+ * # Errors
+ *
+ * Any store error.
+ *
+ * # Panics
+ *
+ * If the store breaks the promise.
+ */
+pub fn training_history_reads_every_live_lift<S: Store>(store: &S) -> Result<(), EngineError> {
+    let ids = SeqIds::new();
+    let plank = exercise(
+        ExerciseId::from_uuid(Uuid::from_u128(3)),
+        "Plank",
+        TrackingMode::Duration,
+    );
+    let finished = bench_session(&ids);
+    let mixed = SessionBuilder::new(session_id(2), at(10_000))
+        .entry(
+            entry_id(2),
+            &squat(),
+            [
+                working(kg(60, 0), 5).set_type(SetType::Warmup),
+                working(kg(140, 0), 5),
+            ],
+        )
+        .entry(entry_id(3), &bench(), [working(lb(225, 0), 5)])
+        .entry(
+            entry_id(4),
+            &plank,
+            [SetBuilder::new(SetMetrics::Duration {
+                duration: one_minute(),
+                load: None,
+            })],
+        )
+        .build(&ids);
+    let gone = SessionBuilder::new(session_id(3), at(20_000))
+        .entry(entry_id(5), &bench(), [working(kg(200, 0), 1)])
+        .finished_at(at(21_000))
+        .build(&ids);
+    seed(
+        store,
+        &[bench(), squat(), plank.clone()],
+        &[finished.clone(), mixed.clone(), gone.clone()],
+    )?;
+    /* Delete a session, and one set of another by saving it without it. */
+    let mut trimmed = finished.clone();
+    let entry = trimmed
+        .entry_mut(entry_id(1))
+        .ok_or(EngineError::NotFound(Missing::Entry {
+            session: finished.id(),
+            entry: entry_id(1),
+        }))?;
+    let dropped = entry.sets().last().map(|set| set.id);
+    entry.remove_set(dropped.unwrap_or(SetId::from_uuid(Uuid::nil())));
+    store.write(|tx| {
+        tx.delete_session(gone.id())?;
+        Ok(tx.save_session(&trimmed)?)
+    })?;
+
+    store.read(|tx| {
+        let TrainingHistory { mut sessions, sets } = tx.training_history(None)?;
+        sessions.sort_by_key(|h| h.id);
+        assert_eq!(
+            sessions,
+            [SessionHeader::of(&trimmed), SessionHeader::of(&mixed)]
+        );
+        let mut expected = lifts_of(&trimmed, None);
+        expected.extend(lifts_of(&mixed, None));
+        assert_eq!(sets, expected);
+        assert_eq!(
+            sets.len(),
+            5,
+            "two bench sets, a warm-up, a squat, a bench in lb"
+        );
+
+        let TrainingHistory { mut sessions, sets } = tx.training_history(Some(bench().id))?;
+        sessions.sort_by_key(|h| h.id);
+        assert_eq!(
+            sessions,
+            [SessionHeader::of(&trimmed), SessionHeader::of(&mixed)]
+        );
+        let mut expected = lifts_of(&trimmed, Some(bench().id));
+        expected.extend(lifts_of(&mixed, Some(bench().id)));
+        assert_eq!(sets, expected);
+
+        let squats = tx.training_history(Some(squat().id))?;
+        assert_eq!(squats.sessions, [SessionHeader::of(&mixed)]);
+        assert_eq!(squats.sets, lifts_of(&mixed, Some(squat().id)));
+        let planks = tx.training_history(Some(plank.id))?;
+        assert_eq!(planks.sets, []);
+        assert_eq!(planks.sessions.len(), 1);
+        Ok(())
+    })
 }

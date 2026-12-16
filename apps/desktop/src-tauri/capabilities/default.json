@@ -29,6 +29,11 @@
     "allow-preview-import",
     "allow-import-archive",
     "allow-edit-session",
-    "allow-unfinished-sessions"
+    "allow-unfinished-sessions",
+    "allow-records-board",
+    "allow-record-page",
+    "allow-medals-of-sessions",
+    "allow-medals-of-runs",
+    "allow-recent-medals"
   ]
 }

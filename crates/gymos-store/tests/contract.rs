@@ -53,6 +53,7 @@ contract!(
     activities_lists_every_kind,
     deleted_is_told_apart_from_never_stored,
     ids_belong_to_one_session_for_good,
+    training_history_reads_every_live_lift,
 );
 
 #[test]

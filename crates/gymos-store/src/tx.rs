@@ -18,7 +18,7 @@ use gymos_domain::{
 };
 use gymos_engine::{
     CommandId, CommandOutcome, EngineError, ReadTx, RepoError, SessionHeader, SessionSummary,
-    Store, WriteTx,
+    Store, TrainingHistory, WriteTx,
 };
 use rusqlite::{Connection, TransactionBehavior};
 
@@ -150,6 +150,10 @@ impl ReadTx for SqliteRead<'_> {
     fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
         rows::set_owner(self.conn, id)
     }
+
+    fn training_history(&self, exercise: Option<ExerciseId>) -> Result<TrainingHistory, RepoError> {
+        rows::training_history(self.conn, exercise)
+    }
 }
 
 impl ReadTx for SqliteWrite<'_> {
@@ -220,6 +224,10 @@ impl ReadTx for SqliteWrite<'_> {
 
     fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError> {
         rows::set_owner(self.conn, id)
+    }
+
+    fn training_history(&self, exercise: Option<ExerciseId>) -> Result<TrainingHistory, RepoError> {
+        rows::training_history(self.conn, exercise)
     }
 }
 

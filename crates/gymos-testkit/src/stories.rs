@@ -20,6 +20,7 @@
 mod archive;
 mod corrections;
 mod guide;
+mod records;
 mod runs;
 mod sessions;
 
@@ -46,6 +47,12 @@ pub use corrections::{
 pub use guide::{
     a_deload_and_a_first_time_have_nothing_to_beat, a_guide_needs_an_entry_of_the_session,
     a_guided_workout_is_told_what_to_beat, a_target_needs_a_scheme, a_top_set_has_its_own_target,
+};
+pub use records::{
+    a_faster_run_earns_its_medal, a_first_result_holds_the_record_without_a_medal,
+    a_pr_shows_on_the_set_then_on_the_board, a_ranked_list_keeps_the_medal_each_row_earned,
+    an_imported_history_has_the_same_records, deleting_the_gold_promotes_the_next_one,
+    rating_an_old_set_changes_no_record, the_board_counts_finished_sessions_only,
 };
 pub use runs::{
     a_deleted_run_stays_deleted, a_run_just_finished_started_its_elapsed_time_ago,

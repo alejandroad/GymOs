@@ -122,7 +122,7 @@ Verdicts are computed **per exercise per session** against the comparable previo
 - All of these must handle sparse, irregular data. Show confidence (the number of sessions) and never draw a trend below the minimum sample.
 
 ### 3.5 PRs and records: every effort type
-PRs are **derived data**. They are computed locally, materialized, keyed by `algorithm_version` and **fully recomputable**. **They are never synced and never exported.** Editing or deleting a session updates or revokes the affected PRs. Each PR stores the set or session that achieved it, the date, the value and the previous record.
+PRs are **derived data**. They are computed locally **on every read** (amended 2026-12-15, PROMPT-8 R-2; design DD-18) under `RECORDS_VERSION`, so they are always recomputed and never stale. **They are never stored, synced or exported.** Editing or deleting a session updates or revokes the affected PRs on the next read. Each PR shows the set, run or period that achieved it, the date, the value and what it beat.
 
 | Mode | PR types |
 |---|---|
@@ -132,11 +132,12 @@ PRs are **derived data**. They are computed locally, materialized, keyed by `alg
 | `assisted_bodyweight` | Least assistance for ≥ r reps |
 | `duration` | Longest hold (at a load, if loaded) |
 | `distance_load` | Longest distance at a load · heaviest load over a distance |
-| **Cardio / activities** | Fastest time for standard distances (1 mi, 5 km, 10 km, half, full) **at the whole-activity level only** (split-based PRs need streams, which are E14 work) · longest distance · longest duration · biggest week or month |
+| **Cardio / activities** | Fastest time for standard distances (400 m, ½ mi, 1 km, 1 mi, 2 mi, 5 km, 10 km, 15 km, 10 mi, 20 km, half, 30 km, full, 50 km; amended 2026-12-15) **at the whole-activity level only** (split-based PRs need streams, which are E14 work), road and treadmill apart · longest distance · longest duration · biggest week or month |
 | **Session / overall** | Most total volume in a session · longest training streak (weeks) · most sessions in a month |
 
 - **PR board:** the current records per exercise, the PR timeline, and recent PRs on the dashboard.
 - **PR notifications** in the logging flow are immediate and **local**. The device is authoritative, so no server confirms them.
+- **Medals** (PROMPT-8, design DD-18): gold for beating your best, silver for beating your second best, bronze for beating your third best, as it stood on the day. Headline records earn medals; rep maxes and volumes are mentions. A first result earns nothing, because there was nothing to beat.
 
 ### 3.6 Manual activity form and measurements
 - **Activity fields:** type (run, ride, swim, walk, hike, row, MMA/boxing, climbing, yoga, other), title, start date/time and time zone, elapsed and moving duration, distance, elevation gain, average and max HR, calories, perceived effort (1–10), notes. **Which fields show depends on the type.**

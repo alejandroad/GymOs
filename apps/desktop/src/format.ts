@@ -26,6 +26,16 @@ export function hundredths(value: number): string {
   return `${String(whole)}.${digits.endsWith("0") ? digits.slice(0, 1) : digits}`;
 }
 
+/**
+ * A chart point from Rust, which sends every plotted value as an exact
+ * integer in hundredths of its display unit (`plotKg`, `plotKm`, …). This is
+ * the one place it becomes a number to draw; never format it for reading,
+ * use the text Rust sent alongside it.
+ */
+export function plotValue(hundredthsOfUnit: number): number {
+  return hundredthsOfUnit / 100;
+}
+
 /** Millimetres as metres, exactly, trailing zeros dropped: 40500 is "40.5". */
 function metres(millimetres: number): string {
   const whole = Math.trunc(millimetres / 1000);

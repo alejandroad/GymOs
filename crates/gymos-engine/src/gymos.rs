@@ -3,15 +3,18 @@
 use core::fmt;
 
 use gymos_domain::{
-    Activity, ActivityId, ActivityKind, Exercise, Session, SessionExerciseId, SessionId, Timestamp,
+    Activity, ActivityId, ActivityKind, Exercise, RecordKind, Session, SessionExerciseId,
+    SessionId, Subject, Timestamp,
 };
 
 use crate::command::{Command, CommandOutcome};
 use crate::commands;
 use crate::error::EngineError;
 use crate::import::{ImportPreview, Snapshot};
-use crate::ports::{Ports, SessionSummary, Store};
-use crate::queries::{self, Baseline, EntryGuide, SessionVerdicts};
+use crate::ports::{Clock, Ports, SessionSummary, Store};
+use crate::queries::{
+    self, Baseline, EntryGuide, Medalled, RecordPage, RecordsBoard, SessionVerdicts,
+};
 
 /**
  * The GymOs engine: commands that change state and queries that read it,
@@ -108,6 +111,85 @@ impl<P: Ports> GymOs<P> {
      */
     pub fn session_verdicts(&self, session: SessionId) -> Result<SessionVerdicts, EngineError> {
         self.store.read(|tx| queries::session_verdicts(tx, session))
+    }
+
+    /**
+     * Every record you own: the current best of every category with how it
+     * climbed, the medal counts and the newest gold (PROMPT-8 §5.4). Built
+     * from finished sessions and every run, on read.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn records_board(&self) -> Result<RecordsBoard, EngineError> {
+        let now = self.clock.now();
+        self.store.read(|tx| queries::records_board(tx, now))
+    }
+
+    /**
+     * One category's attempts in today's order, from `offset`, at most
+     * `limit` of them, with the medal each earned on its day.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn record_page(
+        &self,
+        subject: Subject,
+        kind: RecordKind,
+        offset: usize,
+        limit: usize,
+    ) -> Result<RecordPage, EngineError> {
+        let now = self.clock.now();
+        self.store
+            .read(|tx| queries::record_page(tx, subject, kind, offset, limit, now))
+    }
+
+    /**
+     * The medals and mentions of each of `sessions`, best first, in the
+     * order given. A session in progress shows what it would earn now; an
+     * unknown or deleted one has none.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn medals_of_sessions(
+        &self,
+        sessions: &[SessionId],
+    ) -> Result<Vec<(SessionId, Vec<Medalled>)>, EngineError> {
+        let now = self.clock.now();
+        self.store
+            .read(|tx| queries::medals_of_sessions(tx, sessions, now))
+    }
+
+    /**
+     * The medals of each of `runs`, best first, in the order given.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn medals_of_runs(
+        &self,
+        runs: &[ActivityId],
+    ) -> Result<Vec<(ActivityId, Vec<Medalled>)>, EngineError> {
+        let now = self.clock.now();
+        self.store.read(|tx| queries::medals_of_runs(tx, runs, now))
+    }
+
+    /**
+     * The newest `limit` settled medals across everything, newest first.
+     *
+     * # Errors
+     *
+     * [`EngineError::Repo`] if the store fails or a stored row is invalid.
+     */
+    pub fn recent_medals(&self, limit: usize) -> Result<Vec<Medalled>, EngineError> {
+        let now = self.clock.now();
+        self.store.read(|tx| queries::recent_medals(tx, limit, now))
     }
 
     /**

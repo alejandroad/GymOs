@@ -13,6 +13,7 @@ use gymos_engine::{EntryGuide, NextTargets};
 use serde::Serialize;
 use specta::Type;
 
+use super::records::MedalledDto;
 use super::sets::SetTypeDto;
 use super::units::{LoadDto, WeightUnitDto};
 use super::verdict::{BaselineDto, EffortTextDto, LoadTextDto, set_number};
@@ -34,6 +35,12 @@ pub struct EntryGuideDto {
     pub next: NextTargetsDto,
     /** How each logged set compares. Sets with nothing to compare are left out. */
     pub feedback: Vec<SetFeedbackDto>,
+    /**
+     * The medals and mentions this entry's sets would earn now, best first,
+     * for the badges. `null` if the records couldn't be read: the card
+     * works without them (PROMPT-8 §5.4).
+     */
+    pub medals: Option<Vec<MedalledDto>>,
 }
 
 impl From<&EntryGuide> for EntryGuideDto {
@@ -45,6 +52,10 @@ impl From<&EntryGuide> for EntryGuideDto {
             target: guide.target.as_ref().map(TargetDto::from),
             next: guide.next.into(),
             feedback: guide.feedback.iter().map(SetFeedbackDto::from).collect(),
+            medals: guide
+                .medals
+                .as_ref()
+                .map(|medals| medals.iter().map(MedalledDto::from).collect()),
         }
     }
 }

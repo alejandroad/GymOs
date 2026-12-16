@@ -7,7 +7,7 @@
  * needs history, so it is an engine query and not part of this module.
  */
 
-mod compare;
+pub(crate) mod compare;
 mod e1rm;
 mod feedback;
 mod pairing;

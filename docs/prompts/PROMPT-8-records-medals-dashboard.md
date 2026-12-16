@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14 · **Owner:** Alejandro · **For:** the implementing agent, and the subagents it delegates to (§8)
 **Branches:** `feat/records`, then `feat/medals`, then `feat/dashboard`, each off `main` · **Size:** three PRs, 8a, 8b and 8c (R-1), about 4–7 commits each. Stop after a PR is ready to let Alejandro commit and merge it in then go to next pr.
-**Status:** ready once PROMPT-7 is merged. The owner settled R-1 to R-10 on 2026-12-14, all as recommended. **R-11 is open** and is needed before 8a.
+**Status:** ready once PROMPT-7 is merged. The owner settled R-1 to R-10 on 2026-12-14 and R-11 on 2026-12-15, all as recommended.
 
 ---
 
@@ -156,7 +156,7 @@ The archive doesn't include the profile yet. Adding it means archive v2 (DD-16: 
 | **A. The dashboard, unless a workout is unfinished. It has "Start again" for recent workouts** *(recommended)* | It is your home. Repeating a workout stays one action, so PROMPT-7's budget of 11 holds. |
 | B. The log screen, as today | Fastest to log, but the dashboard is something you have to look for. |
 
-### R-11. How many medals are too many · *Open*
+### R-11. How many medals are too many · *Decided: A (2026-12-15)*
 The Records page mockup ran §5.1–5.3 on made-up training: 12 exercises, 174 workouts, 14 months of steady progress. It gave **614 golds, about 3.5 per workout.** Half came from rep maxes alone, because changing rep ranges keeps finding a rep count you haven't pushed yet. Real training will give other numbers, but the direction is clear.
 
 | Option | Trade-off |
@@ -209,10 +209,11 @@ Pure functions in `gymos-domain`. They take efforts in date order and return pla
 
 100 kg × 8 is an attempt at eight rep maxes, the e1RM and two volumes. Showing eleven medals would make all of them worthless.
 
-- **Families:** rep max, e1RM, set volume and session volume. Each family gives at most one medal per exercise per session: its best colour. For rep maxes, name the highest rep count with that colour ("8-rep max").
-- **The badge on a set** shows its best medal and how many others: "Gold · 8-rep max · +2". Ties in colour go in the order of the families above.
-- **Opening the badge explains each one:** "8-rep max: 100 kg. Before: 95 kg on 3 Nov." The rule version is there too.
-- **Medal counts** count family medals.
+- **Medal families (R-11 A):** e1RM and heaviest load (the 1-rep max, §5.2). Each gives at most one medal per exercise per session.
+- **Mentions, without a medal:** the rep maxes for 2–20 reps, set volume and session volume. They are still ranked, kept and shown on the Records page. While logging they appear as plain text, naming the highest rep count beaten ("Best 8-rep max"), and only when no medal is shown or as the badge's extra lines.
+- **The badge on a set** shows its best medal and how many other medals: "Gold · e1RM · +1". Ties in colour go in the order e1RM, then heaviest load. A set with no medal but a mention shows the mention alone, in plain text.
+- **Opening the badge explains each one:** "e1RM: 126.7 kg. Before: 123.0 kg on 3 Nov." Mentions follow, in plain text. The rule version is there too.
+- **Medal counts** count family medals. Mentions are never counted.
 - Runs and training as a whole have one family per category in §5.2. The fastest 1K and the fastest 5K are two families.
 
 ### 5.4 Engine, store and IPC
@@ -322,14 +323,14 @@ Write the golden tables first, as data files, and see each one fail. Check every
 
 **All families, bench press, one set per session**
 
-| # | Set | e1RM | Rep max family | e1RM family | Set volume family |
-|---|---|---|---|---|---|
-| 1 | 100 × 5 | 116.67 | none | none | 500: none |
-| 2 | 95 × 10 | 126.67 | none: 2nd for 1–5 reps, first for 6–10 | gold | 950: gold |
-| 3 | 102.5 × 6 | 123.00 | **gold, "6-rep max"** | silver | 615: silver |
-| 4 | 100 × 8 | 126.67 | **gold, "8-rep max"** (7 and 8 gold, 6 silver, 1–5 bronze) | silver: an exact tie with #2 | 800: silver |
+| # | Set | e1RM | Heaviest load (medal) | e1RM (medal) | Rep max mention (2–20) | Set volume mention |
+|---|---|---|---|---|---|---|
+| 1 | 100 × 5 | 116.67 | none: the first | none | none | 500: none |
+| 2 | 95 × 10 | 126.67 | none: 2nd | gold | 2nd for 2–5 reps, first for 6–10: none | 950: best |
+| 3 | 102.5 × 6 | 123.00 | **gold** | silver | **best 6-rep max** | 615: 2nd |
+| 4 | 100 × 8 | 126.67 | bronze: ties 100 × 5, beats 95 | silver: an exact tie with #2 | **best 8-rep max** (7 and 8 best, 6 2nd, 2–5 3rd) | 800: 2nd |
 
-With one set per session, the session volume family equals the set volume family.
+With one set per session, session volume equals set volume. Mentions are ranked like medals (§5.1) but give no medal; "best" is the place a gold would have been.
 
 **The fastest 5K** (4.975 to 5.25 km)
 

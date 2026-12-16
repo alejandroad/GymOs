@@ -14,10 +14,11 @@ use tauri::{Manager as _, State, WebviewWindow};
 
 use crate::adapters::SystemClock;
 use crate::dto::{
-    EntryGuideDto, ExerciseChangesDto, ExerciseDto, ExportedDto, ImportPreviewDto, NewExerciseDto,
-    NewSessionDto, NewSetDto, RunCursorDto, RunPageDto, RunValuesDto, SessionChangesDto,
-    SessionCursorDto, SessionDto, SessionPageDto, SessionSummaryDto, SessionVerdictsDto,
-    TimestampDto,
+    EntryGuideDto, ExerciseChangesDto, ExerciseDto, ExportedDto, ImportPreviewDto, MedalledDto,
+    NewExerciseDto, NewSessionDto, NewSetDto, RecordKindDto, RecordPageDto, RecordsBoardDto,
+    RunCursorDto, RunMedalsDto, RunPageDto, RunValuesDto, SessionChangesDto, SessionCursorDto,
+    SessionDto, SessionMedalsDto, SessionPageDto, SessionSummaryDto, SessionVerdictsDto,
+    SubjectDto, TimestampDto,
 };
 use crate::error::{ErrorCode, IpcError};
 use crate::files::NativeDialogs;
@@ -441,6 +442,75 @@ pub(crate) async fn import_archive(
     blocking("import_archive", move || {
         let pending = window.state::<PendingImport>();
         handlers::import_archive(&app, &pending, &command_id, preview)
+    })
+    .await
+}
+
+/** Every record you hold, with your medal counts and newest gold. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn records_board(
+    startup: State<'_, Startup>,
+) -> Result<RecordsBoardDto, IpcError> {
+    let app = startup.app()?;
+    blocking("records_board", move || handlers::records_board(&app)).await
+}
+
+/** One record's attempts in today's order, a page at a time. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn record_page(
+    startup: State<'_, Startup>,
+    subject: SubjectDto,
+    kind: RecordKindDto,
+    offset: u32,
+    limit: u32,
+) -> Result<RecordPageDto, IpcError> {
+    let app = startup.app()?;
+    blocking("record_page", move || {
+        handlers::record_page(&app, subject, kind, offset, limit)
+    })
+    .await
+}
+
+/** Each session's medals and mentions, best first. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn medals_of_sessions(
+    startup: State<'_, Startup>,
+    sessions: Vec<String>,
+) -> Result<Vec<SessionMedalsDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("medals_of_sessions", move || {
+        handlers::medals_of_sessions(&app, &sessions)
+    })
+    .await
+}
+
+/** Each run's medals, best first. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn medals_of_runs(
+    startup: State<'_, Startup>,
+    runs: Vec<String>,
+) -> Result<Vec<RunMedalsDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("medals_of_runs", move || {
+        handlers::medals_of_runs(&app, &runs)
+    })
+    .await
+}
+
+/** The newest settled medals, newest first. */
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn recent_medals(
+    startup: State<'_, Startup>,
+    limit: u32,
+) -> Result<Vec<MedalledDto>, IpcError> {
+    let app = startup.app()?;
+    blocking("recent_medals", move || {
+        handlers::recent_medals(&app, limit)
     })
     .await
 }

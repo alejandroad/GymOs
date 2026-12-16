@@ -167,7 +167,7 @@ export function StartSession({ names, onOpen }: Props) {
             />
           )}
           <ul className="list workouts">
-            {recent.map((s, index) => (
+            {recent.map((s) => (
               <li key={s.id}>
                 <span className="what">
                   <strong>{sessionTitle(s.title)}</strong>
@@ -176,7 +176,9 @@ export function StartSession({ names, onOpen }: Props) {
                 </span>
                 <button
                   type="button"
-                  className={index === 0 ? "primary" : "secondary"}
+                  /* Every row does the same thing, so every row looks the same: the
+                   * newest workout is first, never a different-looking button. */
+                  className="secondary"
                   aria-label={`Start again: ${sessionTitle(s.title)}, ${formatDay(s.startedAt)}`}
                   disabled={runner.busy}
                   onClick={() => {

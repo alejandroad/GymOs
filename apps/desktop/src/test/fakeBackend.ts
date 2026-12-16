@@ -48,6 +48,7 @@ export function noGuide(entry: string): EntryGuideDto {
     target: null,
     next: { topSet: null, working: null, failure: null },
     feedback: [],
+    medals: [],
   };
 }
 

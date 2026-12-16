@@ -35,4 +35,9 @@ pub const COMMANDS: &[&str] = &[
     "import_archive",
     "edit_session",
     "unfinished_sessions",
+    "records_board",
+    "record_page",
+    "medals_of_sessions",
+    "medals_of_runs",
+    "recent_medals",
 ];

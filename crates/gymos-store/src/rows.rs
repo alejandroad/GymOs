@@ -16,6 +16,7 @@ mod codes;
 mod command;
 mod entry;
 mod exercise;
+mod history;
 mod session;
 mod set;
 
@@ -26,6 +27,7 @@ pub(crate) use activity::{
 pub(crate) use command::{load_outcome, save_outcome};
 pub(crate) use entry::entry_owner;
 pub(crate) use exercise::{list_exercises, load_exercise, save_exercise};
+pub(crate) use history::training_history;
 pub(crate) use session::{
     delete_session, load_session, save_session, session_summaries, session_was_deleted,
     sessions_containing, sessions_page, unfinished_sessions,

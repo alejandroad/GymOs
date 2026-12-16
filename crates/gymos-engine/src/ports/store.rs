@@ -12,8 +12,8 @@
  */
 
 use gymos_domain::{
-    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, Name, Session, SessionExercise,
-    SessionExerciseId, SessionId, SetId, TemplateId, Timestamp,
+    Activity, ActivityId, ActivityKind, Exercise, ExerciseId, LiftSet, Name, Session,
+    SessionExercise, SessionExerciseId, SessionId, SetId, TemplateId, Timestamp,
 };
 
 use crate::command::{CommandId, CommandOutcome};
@@ -120,6 +120,23 @@ impl SessionSummary {
             sets: entries.iter().map(|entry| entry.sets().len()).sum(),
         }
     }
+}
+
+/**
+ * What the records are computed from (PROMPT-8 §5.4): the sessions, and
+ * every live weight × reps set with the session it belongs to. Nothing
+ * else about a set: the records use the reps that were done, never a
+ * rating (R-7).
+ */
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrainingHistory {
+    /** The live sessions, finished or not, in no particular order. */
+    pub sessions: Vec<SessionHeader>,
+    /**
+     * Their weight × reps sets of every type, warm-ups included, grouped
+     * by session, then in entry order, then in set order.
+     */
+    pub sets: Vec<(SessionId, LiftSet)>,
 }
 
 /** Reads, inside either kind of transaction. */
@@ -284,6 +301,20 @@ pub trait ReadTx {
      * [`RepoError`] if the store fails or the stored row is invalid.
      */
     fn set_owner(&self, id: SetId) -> Result<Option<SessionId>, RepoError>;
+
+    /**
+     * The training history the records read (PROMPT-8 §5.4). With an
+     * exercise, only the sessions containing it and only its sets; without
+     * one, every session and every weight × reps set.
+     *
+     * Adapters read it with a fixed number of statements, however long the
+     * history is: never one per session.
+     *
+     * # Errors
+     *
+     * [`RepoError`] if the store fails or a stored row is invalid.
+     */
+    fn training_history(&self, exercise: Option<ExerciseId>) -> Result<TrainingHistory, RepoError>;
 }
 
 /** Writes, inside a [`Store::write`] transaction. */

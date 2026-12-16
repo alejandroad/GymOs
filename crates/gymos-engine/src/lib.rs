@@ -54,7 +54,10 @@ pub use gymos::GymOs;
 pub use import::{
     ImportCounts, ImportError, ImportItem, ImportPreview, Snapshot, SnapshotPlace, SnapshotProblem,
 };
-pub use ports::{Clock, IdGen, Ports, ReadTx, SessionHeader, SessionSummary, Store, WriteTx};
+pub use ports::{
+    Clock, IdGen, Ports, ReadTx, SessionHeader, SessionSummary, Store, TrainingHistory, WriteTx,
+};
 pub use queries::{
-    Baseline, BaselineRule, EntryGuide, EntryOutcome, EntryVerdict, NextTargets, SessionVerdicts,
+    Achievement, Baseline, BaselineRule, EntryGuide, EntryOutcome, EntryVerdict, Feat, MedalCounts,
+    Medalled, NextTargets, RankedRow, RecordPage, RecordSummary, RecordsBoard, SessionVerdicts,
 };

@@ -71,8 +71,11 @@ fn bench() -> Subject {
  */
 const fn expected_direction(kind: RecordKind) -> Option<Better> {
     match kind {
-        /* Faster times and less assistance are better. */
-        RecordKind::FastestDistance(_) | RecordKind::LeastAssistance(_) => Some(Better::Lower),
+        /* Faster times, on the road or a treadmill, and less assistance
+         * are better. */
+        RecordKind::FastestDistance(_)
+        | RecordKind::FastestOnTreadmill(_)
+        | RecordKind::LeastAssistance(_) => Some(Better::Lower),
         /* Decided by the measurement series or custom metric. */
         RecordKind::BestValue => None,
         RecordKind::RepMax(_)
@@ -279,6 +282,14 @@ fn every_kind() -> Vec<Case> {
             equal: time(pr),
             improved: time(pr - 1),
         });
+        cases.push(Case {
+            subject: Subject::Activity(ActivityKind::Run),
+            kind: RecordKind::FastestOnTreadmill(distance),
+            better: Better::Lower,
+            worse: time(pr + 1),
+            equal: time(pr),
+            improved: time(pr - 1),
+        });
     }
     cases
 }
@@ -411,6 +422,9 @@ fn a_previous_value_of_another_quantity_is_refused() {
         let other = match case.improved {
             Quantity::Count(_) => reps(1),
             Quantity::Mass(_)
+            | Quantity::Load(_)
+            | Quantity::E1rm(_)
+            | Quantity::Volume(..)
             | Quantity::Reps(_)
             | Quantity::Duration(_)
             | Quantity::Elapsed(_)

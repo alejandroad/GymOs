@@ -37,6 +37,7 @@
 | DD-15 | Engine writes and baselines | Every write is an idempotent `Command`; "last time" is template-first, then same exercise; verdicts are computed on read |
 | DD-16 | Open archive | One versioned JSON file holds everything logged; import adds what is missing, or refuses the whole file; it never overwrites or revives anything |
 | DD-17 | Targets and set feedback | Pure rules over the verdict's baseline: double progression says what to beat, and each set is labelled beat, matched or below; computed on read |
+| DD-18 | Records and medals | Computed on read within a measured budget; one ranking per category by insertion in date order; gold, silver or bronze for beating your 1st, 2nd or 3rd best on the day; medals for headline records, mentions for the rest |
 
 ---
 
@@ -147,6 +148,7 @@
 - **The spike passed all five criteria.** It builds with `-D warnings` on Tauri 2.12; `Result<T, IpcError>` comes out as a typed `{ status: "ok", data } | { status: "error", error: IpcError }` union; tagged enums (`SetMetricsDto`, `SignalDto`) are discriminated unions; two exports are byte-identical; and tauri-specta's own dependency tree is all MIT. Its one supply-chain finding is that `paste`, through `specta`, is unmaintained (RUSTSEC-2024-0436). That is an advisory, not a license; see DD-11.
 - **What it generates.** One builder in `gymos-desktop/src/bindings.rs` both registers the commands with Tauri and exports `apps/desktop/src/bindings.ts`: every DTO as a type and every command as a typed function, so renaming a command, an argument or a field breaks `tsc`. Serde phases are off (one TS type per DTO; an optional field is the stricter `T | null`). The file also carries typed `mockCommands` helpers for the UI's tests, which tree-shake out of the app bundle.
 - **No 64-bit numbers.** `specta-typescript` refuses `i64`/`u64` by default, and that setting stays. The one exception, `TimestampDto::utc_ms`, is marked `#[specta(type = specta_typescript::Number)]` on purpose and checked against ±(2^53 − 1) on input. Volumes and e1RMs cross as decimal strings formatted in Rust.
+- **Chart points are exact integers** (amended 2026-12-15, PROMPT-8 §5.4). A chart needs a number, so each record value also carries `plot…` fields: hundredths of its display unit (`plotKg`, `plotLb`, `plotKm`, `plotMi`; a pace in hundredths of a second per unit), as `u32`. The UI turns them into a coordinate in one function, `plotValue` in `src/format.ts`, and shows the text Rust sent next to them, never a number it formatted itself.
 - **Drift check.** `cargo test -p gymos-desktop --test bindings -- --ignored export_bindings` rewrites the file; the default test run fails when the committed file is stale, and the `type-drift` CI job regenerates it and fails on any diff.
 
 **The UI toolchain** (PROMPT-4 T-9, T-13): Node 26 (Active LTS since 2026-10-28) pinned in `.nvmrc` and `engines`; pnpm 12 pinned in `packageManager`, which also enforces a minimum release age on every dependency; Vite 8, React 19, TypeScript **6.0** (not 7.0: typescript-eslint supports only TS below 6.1 so far) with `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`; ESLint 10 with typescript-eslint's strict type-checked rules and React hooks. No component kit and no TanStack Query yet: open question 3 waits for the charts PR. A small typed client (`src/ipc.ts`) wraps the bindings: every call settles to an `Outcome`, and a rejection that isn't an `IpcError` (Tauri refusing a malformed call) becomes `INTERNAL`.
@@ -167,6 +169,7 @@
 - **DTOs** live in the shell; no kernel crate derives `serde` or `specta` (kernel-architecture §5.5). JSON is camelCase, IDs are UUID strings, enums are tagged unions, and no float crosses either way. `TryFrom<Dto>` runs the domain constructors, so a rejected value is `INVALID_INPUT` with the field's camelCase path (`set.metrics.reps`). Input DTOs deny unknown fields.
 - **Where malformed calls stop.** A payload that doesn't match a DTO's shape (a wrong type, an unknown tag, an extra field) is refused by Tauri's deserializer before the command runs, as a plain string, not an `IpcError`. Only a hostile or buggy caller can send one, since the generated types make it a compile error; the UI shows any such rejection as `INTERNAL`.
 - **Isolation pattern deferred:** there are no third-party scripts in the web view to isolate from.
+- **Records and medals** (amended 2026-12-15, PROMPT-8 §5.4, DD-18). Five read commands: `records_board` (every current record, medal counts and the newest gold), `record_page` (one category in today's order, `offset` and `limit` up to 200), `medals_of_sessions` and `medals_of_runs` (up to 200 IDs each) and `recent_medals`. The open card's medals ride in `entry_guide` as `medals`, which is `null` if the records couldn't be read: the card, and logging, work without them. Every value crosses as text with what explains it (the set, the run or the week) and the gain over what it beat, so the UI computes nothing.
 
 ### DD-07 · Error handling
 
@@ -358,7 +361,7 @@ Rules that can't be evaluated are listed as `Skipped` (today only `E1rmAboveRepC
 |---|---|---|
 | `Profile` | display name, `UnitPreferences`, optional `BirthYear` and `ReferencePopulation` | yes, one per device (D7) |
 | `Measurement` | time series: body weight, VO2 max, resting HR, custom metrics | yes |
-| `Record` | every PR across exercises, activities and measurements | derived, recomputable (§3.5) |
+| `Record` | every PR across exercises, activities and measurements | no: computed on read (DD-18) |
 
 The profile holds **no stats**:
 - "Current body weight" is the latest body-weight measurement, so it can't go stale. The history it keeps drives full-range charts (§1.2.2).
@@ -399,6 +402,8 @@ The profile holds **no stats**:
 - **Pace is computed in Rust** (`Activity::pace`), from the moving time if recorded, and crosses IPC as text in both units. The chosen unit is kept in the web view's `localStorage` until there is a profile.
 
 **Scope of the original decision:** types only. The record detectors arrive with the PR engine, and the stats view with the engine's `profile_stats` query.
+
+**Records are computed on read** (amended 2026-12-15, PROMPT-8 R-2, DD-18). They were to be materialized. Nothing is stored instead: each read ranks the live history, so an edit, a deletion, a backdated workout, an import or a new `RECORDS_VERSION` is right on the next read, with no migration and no change to any write command. `Quantity` gained `Load`, `E1rm` and `Volume`, compared by their exact integers with the 0.5% kg/lb tolerance. Runs are ranked at **14 standard distances** (400 m, ½ mile, 1K, mile, 2 miles, 5K, 10K, 15K, 10 miles, 20K, half marathon, 30K, marathon, 50K: nine more than §3.5 listed), road and treadmill apart (R-6, `RecordKind::FastestOnTreadmill`).
 
 ### DD-15 · Engine writes, baselines and derived verdicts
 **Status:** accepted 2026-11-16; implemented in the engine-ports PR ([`docs/prompts/PROMPT-2-engine-ports.md`](prompts/PROMPT-2-engine-ports.md), which also gives the rejected options) over the in-memory fake. That PR also amended DD-03 with the port shapes.
@@ -514,6 +519,26 @@ Jaccard similarity for sessions without a template, and a baseline the user pick
 - A new set's load starts at the next target's load (W-6), then falls back to the previous set's and last time's. A load the user typed always wins.
 - If the guide can't be read, sets can still be logged.
 
+### DD-18 · Records and medals
+**Status:** accepted and implemented 2026-12-15 ([`docs/prompts/PROMPT-8-records-medals-dashboard.md`](prompts/PROMPT-8-records-medals-dashboard.md), PR 8a, which also gives the rejected options). It implements the records of `product.md` §3.5 for weight × reps, runs and training as a whole.
+
+**Computed on read, within a measured budget** (R-2). The domain ranks (`records/`), the engine reads the history in a fixed number of statements (`ReadTx::training_history`, `activities`) and nothing is stored. The budget is a release build on ten years of data (2,000 sessions, 40,000 sets, one workout in ten in pounds, 3,000 runs): the whole board in at most **100 ms**, one open card's medals in at most **20 ms**, as the 95th percentile of 50 runs. Measured on 2026-12-15 on the owner's Mac: **69.6 ms** and **10.4 ms**. The script is a test you run yourself, not a CI gate (`cargo test --release -p gymos-store --test records_budget -- --ignored --nocapture`). Meeting it took three changes:
+- The lookup of one exercise's sessions used `EXISTS`, which walked that exercise's entries again for every session (195 ms). `IN` reads them once (0.5 ms). It also made `entry_guide` 40 times faster.
+- The full history read is driven from `session_entries_by_session`, so its rows come out nearly in order instead of through a sort of every set (33 → 17 ms).
+- Ranking with mixed kg and lb scans from the top, since the tolerance makes "beats" non-transitive. The scan now skips any stretch of the board whose lowest exact value is at least the new one's: beating needs a strictly greater exact value, so nothing there can be beaten. Every decision is still `Quantity::outranks`, and a property test checks the result against the plain scan.
+
+**Ranking** (`records/rank.rs`, §5.1). Attempts enter one at a time, in date order. Each goes directly above the first attempt it beats, or at the end. A tie ranks below the earlier attempt. The board is never sorted with the tolerant comparison, because it isn't transitive. In one unit the board is in exact order, so the place is found by binary search.
+
+**Medals** (R-3, R-4, R-11). Entering at place 1, 2 or 3 *above an earlier attempt* earns gold, silver or bronze, so a first result earns nothing ("First result"). A medal is what the attempt was worth on its day, and the board is today's order, so 3rd today can carry a gold ("Earned"). Medals follow the data: adding a forgotten heavier workout recomputes later medals.
+- **Medal families:** heaviest load (which is also the 1-rep max) and e1RM per exercise, every run category, and overall session volume and sessions in a month. Rep maxes for 2–20 reps and an exercise's set and session volume are **mentions**: ranked and kept, never counted, and named once per session at the highest rep count beaten. The training-week streak is a **fact**, with no medal and no warning.
+- **One attempt per session per category.** The best set holds it, and the first holds a tie. Warm-ups don't count; deload sets do.
+- **The e1RM uses the reps done** (R-7), up to 12, and ignores RPE and RIR, so rating an old set can never create a PR.
+- **Runs** rank their full elapsed time at a standard distance, for a run from 0.5% under to 5% over it (R-5); road and treadmill apart, and a run with no environment counts as road (R-6).
+- **Weeks start on Monday** in the time zone each workout was logged in. The current week, month or streak, and a session in progress, are not settled: the UI says "so far", and they earn no counted medal yet.
+- `RECORDS_VERSION` is separate from `ALGORITHM_VERSION`, because a new record rule changes no verdict.
+
+**The board counts finished sessions only.** A session in progress shows what it *would* earn now, in `medals_of_sessions` and the entry guide.
+
 ---
 
 ## 4. Target repository layout
@@ -580,4 +605,4 @@ Small deviations are fine if the official Tauri scaffold prefers them.
 4. ~~**Command model.**~~ **Resolved 2026-11-16:** `Command` + `CommandId` idempotency from day one; the outbox table comes with sync (DD-15).
 5. **Timeline:** re-plan M1 after the scaffold, based on actual Rust velocity.
 6. **Session-level overload boolean (DD-13):** the spec only gives counts ("4 of 6 exercises progressed"). If a single session yes/no is wanted, define it explicitly, for example "at least one exercise progressed and none regressed". This is a product decision, not something the engine infers. Until then, `SessionVerdict` holds counts only.
-7. **Indoor vs outdoor records (DD-14):** should a treadmill 5 km and a road 5 km share one "fastest 5 km" record? Indoor distances are machine estimates. Leaning: separate records when the environment is known. Decide with the record detectors.
+7. ~~**Indoor vs outdoor records (DD-14).**~~ **Resolved 2026-12-14** (PROMPT-8 R-6): two lists, road and treadmill, and a run with no environment counts as road, since a treadmill's distance is the machine's estimate (DD-18).

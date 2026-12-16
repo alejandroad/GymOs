@@ -52,15 +52,34 @@ pub(crate) fn e1rm(e1rm: E1rm, unit: WeightUnit) -> String {
     format!("{value:.2}")
 }
 
+/** Nanograms in 0.01 lb, exactly (the international pound). */
+const NANOGRAMS_PER_HUNDREDTH_LB: i128 = 4_535_923_700;
+
+/**
+ * A mass (or a mass × reps) in hundredths of `unit`, rounded half up, from
+ * its exact nanograms. Never negative: a negative input gives 0.
+ */
+pub(crate) fn mass_hundredths(nanograms: i128, unit: WeightUnit) -> u128 {
+    let per_hundredth = match unit {
+        WeightUnit::Kilograms => NANOGRAMS_PER_HUNDREDTH_KG,
+        WeightUnit::Pounds => NANOGRAMS_PER_HUNDREDTH_LB,
+    };
+    let rounded = (nanograms.max(0) + per_hundredth / 2) / per_hundredth;
+    u128::try_from(rounded).unwrap_or(0)
+}
+
 /**
  * A volume in kg·reps, rounded half up to hundredths, trailing zeros
  * dropped: `"2300"`, `"510.29"`. Exact: no float is involved.
  */
 pub(crate) fn volume(volume: Volume) -> String {
+    volume_in(volume, WeightUnit::Kilograms)
+}
+
+/** A volume in `unit`·reps, exactly as [`volume`] does in kg. */
+pub(crate) fn volume_in(volume: Volume, unit: WeightUnit) -> String {
     /* Volume is a sum of non-negative products, so it is never negative. */
-    let nanogram_reps = volume.nanogram_reps().max(0);
-    let rounded = (nanogram_reps + NANOGRAMS_PER_HUNDREDTH_KG / 2) / NANOGRAMS_PER_HUNDREDTH_KG;
-    hundredths(u128::try_from(rounded).unwrap_or(0))
+    hundredths(mass_hundredths(volume.nanogram_reps(), unit))
 }
 
 /** An RPE from half-points: `17` is `"8.5"`, `18` is `"9"`. */
@@ -71,6 +90,20 @@ pub(crate) fn rpe(half_points: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masses_convert_exactly_between_units() {
+        /* 100 kg is 220.462… lb; 225 lb is 102.058… kg. */
+        assert_eq!(
+            mass_hundredths(100_000_000_000_000, WeightUnit::Pounds),
+            22_046
+        );
+        assert_eq!(
+            mass_hundredths(102_058_283_250_000, WeightUnit::Kilograms),
+            10_206
+        );
+        assert_eq!(mass_hundredths(-5, WeightUnit::Kilograms), 0);
+    }
 
     #[test]
     fn hundredths_drop_trailing_zeros() {

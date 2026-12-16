@@ -1,0 +1,13 @@
+# PROMPT-8 §6, "The fastest 5K": a run of 4.975 to 5.25 km (R-5), ranked
+# by elapsed time, road and treadmill apart (R-6). One run per line, in
+# date order. The medal is the one on the run's own list.
+#
+# distance | moving | elapsed | where     | 5K medal
+5.00 km    | 25:00  | 25:00   | road      | -
+3.1 mi     | 24:30  | 24:30   | road      | gold
+5.30 km    | 24:00  | 24:00   | road      | not a 5K
+5.20 km    | 24:45  | 24:45   | road      | silver
+4.95 km    | 23:00  | 23:00   | road      | not a 5K
+5.00 km    | 23:30  | 26:00   | road      | -
+5.00 km    | 22:00  | 22:00   | treadmill | -
+5.00 km    | 24:30  | 24:30   | road      | silver

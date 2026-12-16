@@ -12,6 +12,7 @@
 mod archive;
 mod corrections;
 mod exercises;
+mod records;
 mod runs;
 mod sessions;
 mod verdicts;
@@ -19,6 +20,7 @@ mod verdicts;
 pub use archive::{export_archive, import_archive, preview_import};
 pub use corrections::{delete_session, delete_set, edit_set, remove_exercise};
 pub use exercises::{create_exercise, list_exercises, update_exercise};
+pub use records::{medals_of_runs, medals_of_sessions, recent_medals, record_page, records_board};
 pub use runs::{delete_run, edit_run, list_runs, log_run};
 pub use sessions::{
     add_exercise, edit_session, finish_session, get_session, list_sessions, log_set, set_deload,

@@ -63,6 +63,14 @@ mod units;
  */
 pub const ALGORITHM_VERSION: u32 = 1;
 
+/**
+ * The version of the record and medal rules (PROMPT-8 §5.1–5.3), separate
+ * from [`ALGORITHM_VERSION`] as `TARGET_VERSION` is: a new record rule
+ * changes no verdict. Records are computed on read, so a bump reaches the
+ * whole history on the next read.
+ */
+pub const RECORDS_VERSION: u32 = 1;
+
 pub use activity::{Activity, ActivityDetails, ActivityError, ActivityKind, Environment};
 pub use effort::{Effort, EffortError, PerceivedEffort, Rir, Rpe};
 pub use exercise::{Exercise, TrackingMode};
@@ -79,7 +87,10 @@ pub use profile::{
 };
 pub use provenance::{ImportFormat, Source};
 pub use records::{
-    Quantity, Record, RecordError, RecordKind, RecordSource, StandardDistance, Subject,
+    Attempt, AttemptSource, Award, CalendarDay, CalendarMonth, Category, Honour, LiftSession,
+    LiftSet, Medal, Period, Placing, Quantity, REP_MAX_LIMIT, Ranking, Record, RecordError,
+    RecordKind, RecordSource, StandardDistance, Subject, honours, lift_categories,
+    overall_categories, rank, run_categories,
 };
 pub use session::{Session, SessionError, SessionExercise};
 pub use set::{LoggedSet, SetMetrics, SetType};

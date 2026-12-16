@@ -20,6 +20,9 @@ thiserror.workspace = true
 
 [dev-dependencies]
 gymos-archive.workspace = true
+# Tests only: counts the statements a read runs (PROMPT-8 §7). Same crate and
+# version as above; the feature adds SQLite's trace hook and no dependency.
+rusqlite = { workspace = true, features = ["trace"] }
 gymos-testkit.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

@@ -1,7 +1,8 @@
 /*!
  * The entry guide: everything an exercise's card shows while it is logged,
  * in one read (DD-17): last time, what to beat, the target of the next set,
- * and how each logged set compares.
+ * how each logged set compares, and the medals the entry has earned so far
+ * (PROMPT-8 §5.4).
  *
  * It is one query so that a card can't show a target from one moment next
  * to a "last time" from another. Nothing here is stored: pairing depends on
@@ -14,6 +15,7 @@ use gymos_domain::progression::{
 use gymos_domain::{SessionExerciseId, SessionId, SetId, SetType};
 
 use super::last_time::{Baseline, resolve};
+use super::records::{Medalled, medals_of_entry};
 use crate::error::{EngineError, Missing};
 use crate::load;
 use crate::ports::ReadTx;
@@ -37,6 +39,13 @@ pub struct EntryGuide {
      * a deload is never a step back (DD-13 gap 2), so it gets no "below".
      */
     pub feedback: Vec<(SetId, SetFeedback)>,
+    /**
+     * The medals and mentions of this exercise in this session, best first,
+     * as they would stand now: a better set later takes a badge over,
+     * because a session is one attempt. `None` if the records couldn't be
+     * read: a failed records read never blocks logging (PROMPT-8 §5.4).
+     */
+    pub medals: Option<Vec<Medalled>>,
 }
 
 /**
@@ -96,8 +105,10 @@ pub(crate) fn entry_guide(
             .filter_map(|(set, feedback)| Some((set.id, feedback?)))
             .collect()
     };
+    let medals = medals_of_entry(tx, session.id(), current.exercise()).ok();
     Ok(EntryGuide {
         entry,
+        medals,
         has_scheme: exercise.scheme.is_some(),
         next,
         target,

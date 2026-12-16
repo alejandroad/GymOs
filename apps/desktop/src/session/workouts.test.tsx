@@ -92,6 +92,18 @@ describe("the start screen", () => {
     expect(screen.getByRole("region", { name: "Squat" })).toHaveTextContent("No sets yet.");
   });
 
+  it("shows every Start again alike, so none looks like a different action", async () => {
+    open([workout("a", { title: "Push day" }), workout("b", { title: "Upper Body" }), workout("c", { title: "Legs" })]);
+    const recent = await screen.findByRole("region", { name: "Recent workouts" });
+    await vi.waitFor(() => {
+      expect(within(recent).getAllByRole("button", { name: /^Start again/ })).toHaveLength(3);
+    });
+    const looks = within(recent)
+      .getAllByRole("button", { name: /^Start again/ })
+      .map((button) => button.className);
+    expect(new Set(looks)).toEqual(new Set(["secondary"]));
+  });
+
   it("doesn't offer a workout with nothing to repeat", async () => {
     open([workout("empty", { entries: [] })]);
     await screen.findByRole("button", { name: "Start session" });

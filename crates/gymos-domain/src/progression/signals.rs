@@ -50,6 +50,11 @@ impl Direction {
 pub struct Volume(i128);
 
 impl Volume {
+    /** A volume from its exact value in nanogram-reps. */
+    pub(crate) const fn from_nanogram_reps(nanogram_reps: i128) -> Self {
+        Self(nanogram_reps)
+    }
+
     /** The exact value in nanogram-reps. */
     pub const fn nanogram_reps(self) -> i128 {
         self.0

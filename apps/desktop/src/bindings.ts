@@ -65,9 +65,45 @@ export const commands = {
 	editSession: (commandId: string, session: string, changes: SessionChangesDto, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("edit_session", { commandId, session, changes }, options)),
 	/**  Every session in progress, newest first.  */
 	unfinishedSessions: (options?: InvokeOptions) => typedError<SessionSummaryDto[], IpcError>(__TAURI_INVOKE("unfinished_sessions", undefined, options)),
+	/**  Every record you hold, with your medal counts and newest gold.  */
+	recordsBoard: (options?: InvokeOptions) => typedError<RecordsBoardDto, IpcError>(__TAURI_INVOKE("records_board", undefined, options)),
+	/**  One record's attempts in today's order, a page at a time.  */
+	recordPage: (subject: SubjectDto, kind: RecordKindDto, offset: number, limit: number, options?: InvokeOptions) => typedError<RecordPageDto, IpcError>(__TAURI_INVOKE("record_page", { subject, kind, offset, limit }, options)),
+	/**  Each session's medals and mentions, best first.  */
+	medalsOfSessions: (sessions: string[], options?: InvokeOptions) => typedError<SessionMedalsDto[], IpcError>(__TAURI_INVOKE("medals_of_sessions", { sessions }, options)),
+	/**  Each run's medals, best first.  */
+	medalsOfRuns: (runs: string[], options?: InvokeOptions) => typedError<RunMedalsDto[], IpcError>(__TAURI_INVOKE("medals_of_runs", { runs }, options)),
+	/**  The newest settled medals, newest first.  */
+	recentMedals: (limit: number, options?: InvokeOptions) => typedError<MedalledDto[], IpcError>(__TAURI_INVOKE("recent_medals", { limit }, options)),
 };
 
 /* Types */
+/**  One attempt: its value, its date and what did it.  */
+export type AchievementDto = {
+	/**  The value ranked.  */
+	value: ValueDto,
+	/**  When it was done: the session's or the run's start.  */
+	at: TimestampDto,
+	/**
+	 * 
+	 *      * Whether it is final. `false` for a workout in progress and for the
+	 *      * current week or month: the UI says "so far".
+	 *      
+	 */
+	settled: boolean,
+	/**  What did it.  */
+	feat: FeatDto,
+};
+
+/**  What beating something in a category earns (R-11).  */
+export type AwardDto = 
+/**  A medal: counted, and shown as a badge.  */
+"medal" | 
+/**  A plain-text mention: ranked and kept, never counted.  */
+"mention" | 
+/**  A fact on the board, such as the training-week streak.  */
+"fact";
+
 /**  The earlier entry an exercise was compared with ("last time").  */
 export type BaselineDto = {
 	/**  The baseline session.  */
@@ -95,6 +131,20 @@ export type DirectionDto =
 "up" | 
 /**  Worse than last time.  */
 "down";
+
+/**  A distance in both units, as text and as chart points.  */
+export type DistanceAmountDto = {
+	/**  The exact stored value.  */
+	millimetres: number,
+	/**  In kilometres, to two decimals: `"5.02"`.  */
+	km: string,
+	/**  In miles: `"3.12"`.  */
+	mi: string,
+	/**  Hundredths of a kilometre, for charts.  */
+	plotKm: number,
+	/**  Hundredths of a mile, for charts.  */
+	plotMi: number,
+};
 
 /**  A distance from the UI.  */
 export type DistanceInputDto = 
@@ -169,6 +219,14 @@ export type EntryGuideDto = {
 	next: NextTargetsDto,
 	/**  How each logged set compares. Sets with nothing to compare are left out.  */
 	feedback: SetFeedbackDto[],
+	/**
+	 * 
+	 *      * The medals and mentions this entry's sets would earn now, best first,
+	 *      * for the badges. `null` if the records couldn't be read: the card
+	 *      * works without them (PROMPT-8 §5.4).
+	 *      
+	 */
+	medals: MedalledDto[] | null,
 };
 
 /**  Whether an entry got a verdict.  */
@@ -300,6 +358,43 @@ export type ExportedDto = {
 	activities: number,
 };
 
+/**  What did an attempt, so the UI can explain it and open it.  */
+export type FeatDto = 
+/**  One set: "100 kg × 8".  */
+{ feat: "set"; 
+/**  The session, to open the workout.  */
+session: string; 
+/**  The set.  */
+set: string; 
+/**  The exercise.  */
+exercise: string; 
+/**  The load as entered.  */
+load: LoadTextDto; 
+/**  The reps done.  */
+reps: number } | 
+/**  A session, or one exercise's sets in it.  */
+{ feat: "session"; 
+/**  The session.  */
+session: string } | 
+/**  A run: "5.02 km in 24:30".  */
+{ feat: "run"; 
+/**  The run.  */
+run: string; 
+/**  Its real distance, if recorded.  */
+distance: DistanceAmountDto | null; 
+/**  Its elapsed time: what fastest times rank.  */
+elapsed: TimeTextDto; 
+/**  Its moving time, if recorded.  */
+moving: TimeTextDto | null; 
+/**  Its pace from the elapsed time, if it has a distance.  */
+pace: PaceDto | null; 
+/**  Whether it was on a treadmill.  */
+treadmill: boolean } | 
+/**  A week, a month or a run of training weeks.  */
+{ feat: "period"; 
+/**  Which; `null` only if what did it is gone (never in practice).  */
+period: PeriodDto | null };
+
 /**  What would happen to one kind of item.  */
 export type ImportCountsDto = {
 	/**  Would be added.  */
@@ -416,6 +511,59 @@ export type LoggedSetDto = {
 	note: string | null,
 };
 
+/**  A mass in both units, as text and as chart points.  */
+export type MassTextDto = {
+	/**  In kilograms: `"126.67"`.  */
+	kg: string,
+	/**  In pounds: `"279.26"`.  */
+	lb: string,
+	/**  The unit to show first: the one it was entered in, if one.  */
+	unit: WeightUnitDto | null,
+	/**  Hundredths of a kilogram, for charts.  */
+	plotKg: number,
+	/**  Hundredths of a pound, for charts.  */
+	plotLb: number,
+};
+
+/**  Medal counts; mentions are never counted.  */
+export type MedalCountsDto = {
+	/**  Golds.  */
+	gold: number,
+	/**  Silvers.  */
+	silver: number,
+	/**  Bronzes.  */
+	bronze: number,
+};
+
+/**  A medal: what an attempt was worth on its day.  */
+export type MedalDto = 
+/**  It beat your best: a PR.  */
+"gold" | 
+/**  It beat your second best.  */
+"silver" | 
+/**  It beat your third best.  */
+"bronze";
+
+/**  A medal or a mention one attempt earned on its day.  */
+export type MedalledDto = {
+	/**  What it is about.  */
+	subject: SubjectDto,
+	/**  Which record; for a rep-max mention, the highest rep count beaten.  */
+	kind: RecordKindDto,
+	/**  The place it entered at, 1 to 3.  */
+	place: number,
+	/**  The medal, or `null` for a mention.  */
+	medal: MedalDto | null,
+	/**  The attempt that earned it.  */
+	achievement: AchievementDto,
+	/**  What it went above: "Before: 123 kg on 3 Nov".  */
+	before: AchievementDto | null,
+	/**  How far it is from `before`, always positive.  */
+	gain: ValueDto | null,
+	/**  The record rules' version.  */
+	version: number,
+};
+
 /**  An exercise to create.  */
 export type NewExerciseDto = {
 	/**  Its display name: 1–100 characters on one line.  */
@@ -476,6 +624,136 @@ export type NextTargetsDto = {
 	failure: NextTargetDto | null,
 };
 
+/**  A pace in both units, from a run's elapsed time (R-5).  */
+export type PaceDto = {
+	/**  Per kilometre: `"4:54"`.  */
+	km: string,
+	/**  Per mile: `"7:53"`.  */
+	mi: string,
+	/**  Hundredths of a second per kilometre, for charts.  */
+	plotKm: number,
+	/**  Hundredths of a second per mile, for charts.  */
+	plotMi: number,
+};
+
+/**  A week, a month or a run of weeks.  */
+export type PeriodDto = 
+/**  Monday to Sunday.  */
+{ period: "week"; 
+/**  Its Monday: `"2026-12-14"`.  */
+monday: string } | 
+/**  A calendar month.  */
+{ period: "month"; 
+/**  The year.  */
+year: number; 
+/**  The month, 1 to 12.  */
+month: number } | 
+/**  Training weeks in a row.  */
+{ period: "weeks"; 
+/**  The Monday of the first week.  */
+first: string; 
+/**  The Sunday of the last week.  */
+last: string; 
+/**  How many weeks.  */
+weeks: number };
+
+/**  One attempt in a ranked list.  */
+export type RankedRowDto = {
+	/**  Its place today, from 1.  */
+	place: number,
+	/**  The medal it earned on its day: the "Earned" column (R-4).  */
+	earned: MedalDto | null,
+	/**  The attempt.  */
+	achievement: AchievementDto,
+};
+
+/**  Which record.  */
+export type RecordKindDto = 
+/**  The heaviest load: also the 1-rep max. A medal family.  */
+{ kind: "heaviestLoad" } | 
+/**  The best estimated 1-rep max. A medal family.  */
+{ kind: "e1rm" } | 
+/**  The heaviest load for at least `reps` reps, 2 to 20. A mention.  */
+{ kind: "repMax"; 
+/**  The rep count.  */
+reps: number } | 
+/**  The best single-set volume. A mention.  */
+{ kind: "bestSetVolume" } | 
+/**  The best volume in one session: a mention for an exercise, a medal overall.  */
+{ kind: "bestSessionVolume" } | 
+/**  The fastest elapsed time at a distance, on the road.  */
+{ kind: "fastest"; 
+/**  The distance.  */
+distance: StandardDistanceDto } | 
+/**  The fastest elapsed time at a distance, on a treadmill.  */
+{ kind: "fastestOnTreadmill"; 
+/**  The distance.  */
+distance: StandardDistanceDto } | 
+/**  The longest run.  */
+{ kind: "longestDistance" } | 
+/**  The longest time on one run.  */
+{ kind: "longestDuration" } | 
+/**  The most distance in a week, Monday to Sunday.  */
+{ kind: "biggestWeek" } | 
+/**  The most distance in a calendar month.  */
+{ kind: "biggestMonth" } | 
+/**  The most finished sessions in a calendar month.  */
+{ kind: "mostSessionsInMonth" } | 
+/**  The most training weeks in a row: a fact, with no medal.  */
+{ kind: "longestStreakWeeks" } | 
+/**  A record this version shows but doesn't rank.  */
+{ kind: "other" };
+
+/**  One category's ranked attempts, a page at a time.  */
+export type RecordPageDto = {
+	/**  The standing, or `null` if the category has no attempt yet.  */
+	summary: RecordSummaryDto | null,
+	/**  How many attempts in all: "Show all 143".  */
+	total: number,
+	/**  The requested page, in today's order.  */
+	rows: RankedRowDto[],
+	/**  The record rules' version.  */
+	version: number,
+};
+
+/**  One category's standing today.  */
+export type RecordSummaryDto = {
+	/**  What it is about.  */
+	subject: SubjectDto,
+	/**  Which record.  */
+	kind: RecordKindDto,
+	/**  What beating something here earns.  */
+	award: AwardDto,
+	/**  The best today.  */
+	best: AchievementDto,
+	/**  The medal the best earned on its day, or `null` for a first result (R-3).  */
+	bestMedal: MedalDto | null,
+	/**  What the best beat, or `null` for a first result.  */
+	beat: AchievementDto | null,
+	/**  How far the best is from what it beat.  */
+	gain: ValueDto | null,
+	/**  How the best climbed, oldest first; the last one is the best.  */
+	climb: AchievementDto[],
+	/**  How many attempts the category has.  */
+	attempts: number,
+	/**  When the latest attempt was done: "last trained".  */
+	lastAttempt: TimestampDto,
+};
+
+/**  Every record you hold, from one read.  */
+export type RecordsBoardDto = {
+	/**  Every category with an attempt: lifts by exercise, then runs, then overall.  */
+	records: RecordSummaryDto[],
+	/**  The exercises the lift records name.  */
+	exercises: ExerciseDto[],
+	/**  Settled medals over the whole history.  */
+	medals: MedalCountsDto,
+	/**  The newest settled gold, with what it beat.  */
+	spotlight: MedalledDto | null,
+	/**  The record rules' version.  */
+	version: number,
+};
+
 /**  Where the next page of runs starts: the last run already shown.  */
 export type RunCursorDto = {
 	/**  The last shown run's start.  */
@@ -522,6 +800,14 @@ export type RunDto = {
 	energyKcal: number | null,
 	/**  A note.  */
 	note: string | null,
+};
+
+/**  One run's medals, best first.  */
+export type RunMedalsDto = {
+	/**  The run.  */
+	run: string,
+	/**  Its medals.  */
+	medals: MedalledDto[],
 };
 
 /**  One page of runs, newest first.  */
@@ -650,6 +936,14 @@ export type SessionEntryDto = {
 	note: string | null,
 	/**  The sets, in the order performed.  */
 	sets: LoggedSetDto[],
+};
+
+/**  One session's medals, best first.  */
+export type SessionMedalsDto = {
+	/**  The session.  */
+	session: string,
+	/**  Its medals, then its mentions.  */
+	medals: MedalledDto[],
 };
 
 /**  One page of history, newest first.  */
@@ -928,6 +1222,37 @@ format: ImportFormatDto;
 /**  The importer's version.  */
 importerVersion: number };
 
+/**  A standard running distance (R-5).  */
+export type StandardDistanceDto = 
+/**  400 m.  */
+"fourHundredMetres" | 
+/**  Half a mile.  */
+"halfMile" | 
+/**  1 km.  */
+"oneK" | 
+/**  One mile.  */
+"mile" | 
+/**  Two miles.  */
+"twoMiles" | 
+/**  5 km.  */
+"fiveK" | 
+/**  10 km.  */
+"tenK" | 
+/**  15 km.  */
+"fifteenK" | 
+/**  Ten miles.  */
+"tenMiles" | 
+/**  20 km.  */
+"twentyK" | 
+/**  A half marathon.  */
+"halfMarathon" | 
+/**  30 km.  */
+"thirtyK" | 
+/**  A marathon.  */
+"marathon" | 
+/**  50 km.  */
+"fiftyK";
+
 /**  Startup's outcome, as the UI reads it from `startup_status`.  */
 export type StartupStatusDto = 
 /**  The database is open and every command works.  */
@@ -944,6 +1269,25 @@ database: string | null;
 backups: string | null; 
 /**  For `SCHEMA_TOO_NEW`: the file's schema and the newest this build knows.  */
 schema: SchemaVersionsDto | null };
+
+/**
+ * 
+ *  * What a record is about. Only exercises, runs and training as a whole
+ *  * have records today; `other` stands for any subject a later version
+ *  * ranks, and is never accepted as input.
+ *  
+ */
+export type SubjectDto = 
+/**  One exercise.  */
+{ subject: "exercise"; 
+/**  Its ID.  */
+exercise: string } | 
+/**  Running.  */
+{ subject: "run" } | 
+/**  Training as a whole: session volume, months, the streak.  */
+{ subject: "overall" } | 
+/**  A subject this version shows but doesn't rank.  */
+{ subject: "other" };
 
 /**  The counts of a session's verdicts. Entries in a mode without rules are not counted.  */
 export type TallyDto = {
@@ -1002,6 +1346,14 @@ export type TargetSetDto = {
 	added: LoadDto | null,
 };
 
+/**  A time, as a clock reads it and in seconds.  */
+export type TimeTextDto = {
+	/**  Whole seconds, also the chart point.  */
+	seconds: number,
+	/**  As a clock reads it: `"24:30"`, `"1:45:00"`.  */
+	text: string,
+};
+
 /**  A UTC instant and the offset the user was in.  */
 export type TimestampDto = {
 	/**
@@ -1035,6 +1387,43 @@ export type TrackingModeDto =
 "repsOnly" | 
 /**  Reps within a time window.  */
 "timeReps";
+
+/**  A record's value, by what it measures.  */
+export type ValueDto = 
+/**  A load as entered, with both units for comparing across them.  */
+{ kind: "load"; 
+/**  As entered: `{ value: "102.5", unit: "kg" }`.  */
+entered: LoadTextDto; 
+/**  In both units.  */
+mass: MassTextDto } | 
+/**  An estimated 1-rep max, or another mass.  */
+{ kind: "mass"; 
+/**  In both units, the entered one first.  */
+mass: MassTextDto } | 
+/**  A volume: load × reps, in kg·reps and lb·reps.  */
+{ kind: "volume"; 
+/**  In both units; no unit first when it mixed kg and lb.  */
+volume: MassTextDto } | 
+/**  A time.  */
+{ kind: "time"; 
+/**  The time.  */
+time: TimeTextDto } | 
+/**  A distance.  */
+{ kind: "distance"; 
+/**  The distance.  */
+distance: DistanceAmountDto } | 
+/**  A count: sessions in a month, weeks in a row.  */
+{ kind: "count"; 
+/**  The count.  */
+count: number } | 
+/**  A rep count.  */
+{ kind: "reps"; 
+/**  The reps.  */
+reps: number } | 
+/**  A value this version doesn't rank, as text.  */
+{ kind: "other"; 
+/**  The value.  */
+text: string };
 
 /**  One exercise's verdict (DD-13).  */
 export type VerdictDto = 
@@ -1096,6 +1485,11 @@ export type MockCommandHandlers = {
     importArchive: (args: { commandId: string; preview: number }) => null | Promise<null>,
     editSession: (args: { commandId: string; session: string; changes: SessionChangesDto }) => null | Promise<null>,
     unfinishedSessions: () => SessionSummaryDto[] | Promise<SessionSummaryDto[]>,
+    recordsBoard: () => RecordsBoardDto | Promise<RecordsBoardDto>,
+    recordPage: (args: { subject: SubjectDto; kind: RecordKindDto; offset: number; limit: number }) => RecordPageDto | Promise<RecordPageDto>,
+    medalsOfSessions: (args: { sessions: string[] }) => SessionMedalsDto[] | Promise<SessionMedalsDto[]>,
+    medalsOfRuns: (args: { runs: string[] }) => RunMedalsDto[] | Promise<RunMedalsDto[]>,
+    recentMedals: (args: { limit: number }) => MedalledDto[] | Promise<MedalledDto[]>,
 };
 
 /**
@@ -1148,6 +1542,11 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "import_archive": return mockCommandHandler(mockHandlers.importArchive, "import_archive", args);
             case "edit_session": return mockCommandHandler(mockHandlers.editSession, "edit_session", args);
             case "unfinished_sessions": return mockCommandHandler(mockHandlers.unfinishedSessions, "unfinished_sessions", args);
+            case "records_board": return mockCommandHandler(mockHandlers.recordsBoard, "records_board", args);
+            case "record_page": return mockCommandHandler(mockHandlers.recordPage, "record_page", args);
+            case "medals_of_sessions": return mockCommandHandler(mockHandlers.medalsOfSessions, "medals_of_sessions", args);
+            case "medals_of_runs": return mockCommandHandler(mockHandlers.medalsOfRuns, "medals_of_runs", args);
+            case "recent_medals": return mockCommandHandler(mockHandlers.recentMedals, "recent_medals", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });
