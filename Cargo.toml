@@ -64,7 +64,7 @@ tauri-build = "2.7.6"
 # granted for it (T-10).
 tauri-plugin-log = "2.10.2"
 # The save and open dialogs, called from Rust only (A-6). 2.9 needs tauri 2.13.
-tauri-plugin-dialog = ">=2.8.4, <2.9"
+tauri-plugin-dialog = ">=2.8.4, <2.10"
 log = "0.4.35"
 serde = { version = "1.0.229", features = ["derive"] }
 # The archive format (gymos-archive), and hostile IPC payloads in the shell's
